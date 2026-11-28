@@ -28,12 +28,15 @@
       <p>مونتاج على إيقاع الموسيقى + فلاتر</p>
     </div>
   </div>
+  <button class="cta alt" id="installBtn" type="button">📲 تحميل التطبيق على هاتفك</button>
+  <p class="hint" id="installHint" hidden></p>
 
   <!-- preview (sticks to the top while you scroll the settings) -->
   <figure class="vsheet" id="vsheet">
     <canvas id="stage" width="720" height="1280"></canvas>
     <div class="vbtns">
       <button class="cta" id="play" type="button" disabled>▶ معاينة بالصوت</button>
+      <button class="cta alt" id="replay" type="button" disabled>↻ من البداية</button>
       <button class="cta alt" id="stop" type="button" hidden>■ إيقاف</button>
     </div>
   </figure>
@@ -55,9 +58,17 @@
       <div class="two">
         <label class="fld"><span>مدة الفيديو</span>
           <select id="len"><option value="10">10 ثوانٍ</option><option value="15">15 ثانية</option><option value="20">20 ثانية</option><option value="30" selected>30 ثانية</option><option value="45">45 ثانية</option><option value="60">60 ثانية</option></select></label>
-        <label class="fld"><span>القصّ كل</span>
-          <select id="every"><option value="1">ضربة</option><option value="2" selected>ضربتين</option><option value="4">4 ضربات</option><option value="8">8 ضربات</option></select></label>
+        <label class="fld"><span>أسلوب القصّ</span>
+          <select id="every"><option value="smart" selected>ذكي (يتسارع مع الإيقاع)</option><option value="1">كل ضربة</option><option value="2">ضربتين</option><option value="4">4 ضربات</option><option value="8">8 ضربات</option></select></label>
       </div>
+      <div class="two">
+        <label class="fld"><span>سرعة الإيقاع</span>
+          <select id="tempo"><option value="1" selected>تلقائي</option><option value="2">ضعف السرعة</option><option value="0.5">نصف السرعة</option></select></label>
+        <label class="fld"><span>نوع الانتقال</span>
+          <select id="trans"><option value="mix" selected>متنوّع (احترافي)</option><option value="punch">تكبير سريع</option><option value="slide">انزلاق</option><option value="dip">وميض أبيض</option><option value="none">قصّ مباشر</option></select></label>
+      </div>
+      <label class="rng"><span>ضبط التزامن</span><input type="range" id="sync" min="-150" max="150" step="5" value="0"><output></output></label>
+      <p class="hint">إذا بدت القصّات متأخرة عن الإيقاع حرّك المنزلق نحو + وإذا بدت مبكرة حرّكه نحو −، ثم اضغط «من البداية». وإذا بدا الإيقاع أسرع أو أبطأ من الأغنية غيّر «سرعة الإيقاع».</p>
       <label class="fld"><span>طريقة تحديد الإيقاع</span>
         <select id="mode"><option value="grid" selected>إيقاع منتظم (الأدق للأغاني)</option><option value="peaks">ضربات الطبل الفعلية</option></select></label>
     </div>
@@ -79,7 +90,7 @@
     <h2><span>3</span> الفلتر والتأثيرات</h2>
     <div class="presets" id="vfilters"></div>
     <label class="rng"><span>الشدة</span><input type="range" id="vint" min="0" max="100" value="100"><output></output></label>
-    <label class="chk"><input type="checkbox" id="pulse" checked> نبضة تكبير وومضة عند كل قصّ</label>
+    <label class="chk"><input type="checkbox" id="pulse" checked> نبضة تكبير مع كل ضربة وومضة عند القصّ</label>
     <label class="chk"><input type="checkbox" id="logo" checked> شعار النادي في الزاوية</label>
     <label class="chk"><input type="checkbox" id="endcard" checked> بطاقة ختام باسم النادي</label>
     <label class="fld"><span>عنوان في البداية (اختياري)</span><input id="title" placeholder="مثال: OSN U15 — حصة تدريبية"></label>
