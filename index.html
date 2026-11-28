@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>استوديو فيديو OSN</title>
+<meta name="theme-color" content="#0a0d12">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&family=Anton&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="OSN Video">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="osnBanner"></div>
+<div class="vwrap">
+
+  <div class="brand">
+    <img class="mark" src="crest.png" alt="OSN">
+    <div>
+      <h1>استوديو فيديو OSN</h1>
+      <p>مونتاج على إيقاع الموسيقى + فلاتر</p>
+    </div>
+  </div>
+
+  <!-- preview (sticks to the top while you scroll the settings) -->
+  <figure class="vsheet" id="vsheet">
+    <canvas id="stage" width="720" height="1280"></canvas>
+    <div class="vbtns">
+      <button class="cta" id="play" type="button" disabled>▶ معاينة بالصوت</button>
+      <button class="cta alt" id="stop" type="button" hidden>■ إيقاف</button>
+    </div>
+  </figure>
+
+  <section class="card">
+    <h2><span>1</span> الموسيقى</h2>
+    <label class="drop" id="musicDrop">
+      <input id="music" type="file" accept="audio/*,video/*" hidden>
+      <b id="musicName">اضغط لاختيار الأغنية</b>
+      <small>ملف صوتي (mp3 / m4a) أو فيديو فيه الأغنية</small>
+    </label>
+    <p class="hint" id="info"></p>
+    <details class="tt">
+      <summary>كيف أستعمل أغنية من تيك توك؟</summary>
+      <p class="hint">التطبيق يعمل داخل هاتفك فقط ولا يملك خادمًا، وتيك توك يمنع تنزيل الفيديو من رابطه بهذه الطريقة، لذلك لا يمكن أن يقرأ الرابط مباشرة. الحل بخطوتين: في تيك توك اضغط «حفظ الفيديو» (أو «حفظ في الجهاز») لفيديو الأغنية، ثم اختر ذلك الفيديو هنا كـ«أغنية». سيستخرج التطبيق الصوت منه ويحلّل إيقاعه. استعمل فقط ما يحق لك استعماله.</p>
+    </details>
+    <div id="musicOpts" hidden>
+      <label class="rng"><span>بداية المقطع</span><input type="range" id="start" min="0" max="60" step="0.5" value="0"><output></output></label>
+      <div class="two">
+        <label class="fld"><span>مدة الفيديو</span>
+          <select id="len"><option value="10">10 ثوانٍ</option><option value="15">15 ثانية</option><option value="20">20 ثانية</option><option value="30" selected>30 ثانية</option><option value="45">45 ثانية</option><option value="60">60 ثانية</option></select></label>
+        <label class="fld"><span>القصّ كل</span>
+          <select id="every"><option value="1">ضربة</option><option value="2" selected>ضربتين</option><option value="4">4 ضربات</option><option value="8">8 ضربات</option></select></label>
+      </div>
+      <label class="fld"><span>طريقة تحديد الإيقاع</span>
+        <select id="mode"><option value="grid" selected>إيقاع منتظم (الأدق للأغاني)</option><option value="peaks">ضربات الطبل الفعلية</option></select></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span>2</span> الصور والفيديوهات</h2>
+    <label class="drop" id="clipDrop">
+      <input id="clips" type="file" accept="video/*,image/*" multiple hidden>
+      <b>اضغط لاختيار الفيديوهات والصور</b>
+      <small>يمكنك الخلط بينها (عدد غير محدود)</small>
+    </label>
+    <div class="row"><span id="clipCount">0 ملف</span><button class="link" id="clipClear" type="button">مسح الكل</button></div>
+    <div class="strip" id="clipStrip"></div>
+    <label class="chk"><input type="checkbox" id="shuffle"> ترتيب عشوائي</label>
+  </section>
+
+  <section class="card">
+    <h2><span>3</span> الفلتر والتأثيرات</h2>
+    <div class="presets" id="vfilters"></div>
+    <label class="rng"><span>الشدة</span><input type="range" id="vint" min="0" max="100" value="100"><output></output></label>
+    <label class="chk"><input type="checkbox" id="pulse" checked> نبضة تكبير وومضة عند كل قصّ</label>
+    <label class="chk"><input type="checkbox" id="logo" checked> شعار النادي في الزاوية</label>
+    <label class="chk"><input type="checkbox" id="endcard" checked> بطاقة ختام باسم النادي</label>
+    <label class="fld"><span>عنوان في البداية (اختياري)</span><input id="title" placeholder="مثال: OSN U15 — حصة تدريبية"></label>
+    <label class="fld"><span>الجودة</span>
+      <select id="res"><option value="540">540p (أسرع)</option><option value="720" selected>720p (موصى به)</option><option value="1080">1080p (أبطأ)</option></select></label>
+    <p class="hint" id="fxNote"></p>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <h2>الفيديو النهائي</h2>
+    <video id="outVideo" controls playsinline></video>
+    <div class="vbtns">
+      <button class="cta" id="shareVid" type="button">مشاركة</button>
+      <button class="cta alt" id="saveVid" type="button">حفظ في الهاتف</button>
+    </div>
+  </section>
+</div>
+
+<div class="dock">
+  <p class="status" id="status"></p>
+  <div class="bar"><i id="barFill"></i></div>
+  <div class="dbtns">
+    <button class="cta" id="export" type="button" disabled>🎬 صنع الفيديو النهائي</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
