@@ -4,117 +4,154 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>استوديو فيديو OSN</title>
-<meta name="theme-color" content="#0a0d12">
-<link rel="icon" href="favicon.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&family=Anton&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#07090d">
+<meta name="description" content="مونتاج فيديوهات نادي أولمبي الرياضي ندرومة على إيقاع الموسيقى مع فلاتر.">
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="OSN Video">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&family=Anton&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="osnBanner"></div>
-<div class="vwrap">
+<div id="osnBanner" role="status"></div>
 
-  <div class="brand">
-    <img class="mark" src="crest.png" alt="OSN">
-    <div>
+<div class="shell">
+
+  <!-- app bar -->
+  <header class="bar">
+    <img class="logo" src="crest.png" alt="OSN">
+    <div class="ttl">
       <h1>استوديو فيديو OSN</h1>
-      <p>مونتاج على إيقاع الموسيقى + فلاتر</p>
+      <p>مونتاج على إيقاع الموسيقى</p>
     </div>
-  </div>
-  <button class="cta alt" id="installBtn" type="button">📲 تحميل التطبيق على هاتفك</button>
-  <p class="hint" id="installHint" hidden></p>
+    <button class="pill" id="installBtn" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>تثبيت</span>
+    </button>
+  </header>
+  <p class="note" id="installHint" hidden></p>
 
-  <!-- preview (sticks to the top while you scroll the settings) -->
-  <figure class="vsheet" id="vsheet">
-    <canvas id="stage" width="720" height="1280"></canvas>
-    <div class="vbtns">
-      <button class="cta" id="play" type="button" disabled>▶ معاينة بالصوت</button>
-      <button class="cta alt" id="replay" type="button" disabled>↻ من البداية</button>
-      <button class="cta alt" id="stop" type="button" hidden>■ إيقاف</button>
+  <!-- progress steps -->
+  <ol class="steps" id="steps">
+    <li data-s="music"><i>1</i><span>الموسيقى</span></li>
+    <li data-s="clips"><i>2</i><span>المقاطع</span></li>
+    <li data-s="make"><i>3</i><span>الفيديو</span></li>
+  </ol>
+
+  <!-- live preview (stays on top while you scroll the settings) -->
+  <figure class="stage" id="vsheet">
+    <div class="screen">
+      <canvas id="stage" width="720" height="1280"></canvas>
+      <div class="empty" id="emptyHint">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2zm14 3l4-2v10l-4-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <span>اختر الأغنية والمقاطع<br>لتظهر المعاينة هنا</span>
+      </div>
+      <div class="ctl">
+        <button class="rb" id="replay" type="button" disabled aria-label="من البداية">
+          <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 108-8M4 4v5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="rb big" id="play" type="button" disabled aria-label="معاينة">
+          <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+        </button>
+        <button class="rb big" id="stop" type="button" hidden aria-label="إيقاف">
+          <svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>
+        </button>
+      </div>
     </div>
+    <div class="track"><i id="barFill"></i></div>
   </figure>
 
-  <section class="card">
-    <h2><span>1</span> الموسيقى</h2>
+  <!-- 1 music -->
+  <section class="card" id="cMusic">
+    <header class="hd"><i class="n">1</i><h2>الموسيقى</h2><span class="tag" id="musicTag"></span></header>
     <label class="drop" id="musicDrop">
       <input id="music" type="file" accept="audio/*,video/*" hidden>
-      <b id="musicName">اضغط لاختيار الأغنية</b>
-      <small>ملف صوتي (mp3 / m4a) أو فيديو فيه الأغنية</small>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12M9 18a3 3 0 11-6 0 3 3 0 016 0zm11-2a3 3 0 11-6 0 3 3 0 016 0z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <b id="musicName">اختر الأغنية</b>
+      <small>mp3 أو m4a، أو فيديو فيه الأغنية</small>
     </label>
     <p class="hint" id="info"></p>
-    <details class="tt">
+    <details class="more">
       <summary>كيف أستعمل أغنية من تيك توك؟</summary>
-      <p class="hint">التطبيق يعمل داخل هاتفك فقط ولا يملك خادمًا، وتيك توك يمنع تنزيل الفيديو من رابطه بهذه الطريقة، لذلك لا يمكن أن يقرأ الرابط مباشرة. الحل بخطوتين: في تيك توك اضغط «حفظ الفيديو» (أو «حفظ في الجهاز») لفيديو الأغنية، ثم اختر ذلك الفيديو هنا كـ«أغنية». سيستخرج التطبيق الصوت منه ويحلّل إيقاعه. استعمل فقط ما يحق لك استعماله.</p>
+      <p class="hint">التطبيق يعمل داخل هاتفك بلا خادم، وتيك توك يمنع تنزيل الفيديو من رابطه، لذلك لا يقرأ الرابط مباشرة. في تيك توك اضغط «حفظ الفيديو» لفيديو الأغنية، ثم اخترْه هنا كأغنية فيستخرج التطبيق صوته ويحلّل إيقاعه. استعمل فقط ما يحق لك استعماله.</p>
     </details>
+
     <div id="musicOpts" hidden>
+      <canvas id="wave" width="900" height="120"></canvas>
+      <p class="hint wavehint">المنطقة الصفراء هي الجزء المستعمل من الأغنية، والخطوط البيضاء هي القصّات. المس الشكل لتغيير البداية.</p>
       <label class="rng"><span>بداية المقطع</span><input type="range" id="start" min="0" max="60" step="0.5" value="0"><output></output></label>
-      <div class="two">
-        <label class="fld"><span>مدة الفيديو</span>
-          <select id="len"><option value="10">10 ثوانٍ</option><option value="15">15 ثانية</option><option value="20">20 ثانية</option><option value="30" selected>30 ثانية</option><option value="45">45 ثانية</option><option value="60">60 ثانية</option></select></label>
-        <label class="fld"><span>أسلوب القصّ</span>
-          <select id="every"><option value="smart" selected>ذكي (يتسارع مع الإيقاع)</option><option value="1">كل ضربة</option><option value="2">ضربتين</option><option value="4">4 ضربات</option><option value="8">8 ضربات</option></select></label>
-      </div>
-      <div class="two">
-        <label class="fld"><span>سرعة الإيقاع</span>
-          <select id="tempo"><option value="1" selected>تلقائي</option><option value="2">ضعف السرعة</option><option value="0.5">نصف السرعة</option></select></label>
-        <label class="fld"><span>نوع الانتقال</span>
-          <select id="trans"><option value="mix" selected>متنوّع (احترافي)</option><option value="punch">تكبير سريع</option><option value="slide">انزلاق</option><option value="dip">وميض أبيض</option><option value="none">قصّ مباشر</option></select></label>
-      </div>
-      <label class="rng"><span>ضبط التزامن</span><input type="range" id="sync" min="-150" max="150" step="5" value="0"><output></output></label>
-      <p class="hint">إذا بدت القصّات متأخرة عن الإيقاع حرّك المنزلق نحو + وإذا بدت مبكرة حرّكه نحو −، ثم اضغط «من البداية». وإذا بدا الإيقاع أسرع أو أبطأ من الأغنية غيّر «سرعة الإيقاع».</p>
-      <label class="fld"><span>طريقة تحديد الإيقاع</span>
-        <select id="mode"><option value="grid" selected>إيقاع منتظم (الأدق للأغاني)</option><option value="peaks">ضربات الطبل الفعلية</option></select></label>
+      <div class="fld"><span>مدة الفيديو</span>
+        <select id="len" data-seg><option value="10">10ث</option><option value="15">15ث</option><option value="20">20ث</option><option value="30" selected>30ث</option><option value="45">45ث</option><option value="60">60ث</option></select></div>
+      <div class="fld"><span>أسلوب القصّ</span>
+        <select id="every" data-seg><option value="smart" selected>ذكي</option><option value="1">كل ضربة</option><option value="2">ضربتين</option><option value="4">4 ضربات</option><option value="8">8 ضربات</option></select></div>
+      <div class="fld"><span>نوع الانتقال</span>
+        <select id="trans" data-seg><option value="mix" selected>متنوّع</option><option value="punch">تكبير</option><option value="slide">انزلاق</option><option value="dip">وميض</option><option value="none">مباشر</option></select></div>
+
+      <details class="more">
+        <summary>إعدادات الإيقاع المتقدمة</summary>
+        <div class="fld"><span>سرعة الإيقاع</span>
+          <select id="tempo" data-seg><option value="1" selected>تلقائي</option><option value="2">ضعف</option><option value="0.5">نصف</option></select></div>
+        <div class="fld"><span>طريقة تحديد الإيقاع</span>
+          <select id="mode" data-seg><option value="grid" selected>منتظم</option><option value="peaks">ضربات الطبل</option></select></div>
+        <label class="rng"><span>ضبط التزامن</span><input type="range" id="sync" min="-150" max="150" step="5" value="0"><output></output></label>
+        <p class="hint">إذا بدت القصّات متأخرة عن الإيقاع حرّك المنزلق نحو + وإذا بدت مبكرة فنحو −، ثم اضغط «من البداية». وإذا بدا الإيقاع أسرع أو أبطأ من الأغنية غيّر «سرعة الإيقاع».</p>
+      </details>
     </div>
   </section>
 
-  <section class="card">
-    <h2><span>2</span> الصور والفيديوهات</h2>
+  <!-- 2 clips -->
+  <section class="card" id="cClips">
+    <header class="hd"><i class="n">2</i><h2>الصور والفيديوهات</h2><span class="tag" id="clipTag"></span></header>
     <label class="drop" id="clipDrop">
       <input id="clips" type="file" accept="video/*,image/*" multiple hidden>
-      <b>اضغط لاختيار الفيديوهات والصور</b>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2zm14 3l4-2v10l-4-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <b>أضف فيديوهات وصورًا</b>
       <small>يمكنك الخلط بينها (عدد غير محدود)</small>
     </label>
-    <div class="row"><span id="clipCount">0 ملف</span><button class="link" id="clipClear" type="button">مسح الكل</button></div>
     <div class="strip" id="clipStrip"></div>
-    <label class="chk"><input type="checkbox" id="shuffle"> ترتيب عشوائي</label>
+    <div class="row"><label class="chk"><input type="checkbox" id="shuffle"><span>ترتيب عشوائي</span></label><button class="link" id="clipClear" type="button">مسح الكل</button></div>
+    <span id="clipCount" hidden></span>
   </section>
 
+  <!-- 3 look -->
   <section class="card">
-    <h2><span>3</span> الفلتر والتأثيرات</h2>
+    <header class="hd"><i class="n">3</i><h2>الفلتر والتأثيرات</h2></header>
     <div class="presets" id="vfilters"></div>
-    <label class="rng"><span>الشدة</span><input type="range" id="vint" min="0" max="100" value="100"><output></output></label>
-    <label class="chk"><input type="checkbox" id="pulse" checked> نبضة تكبير مع كل ضربة وومضة عند القصّ</label>
-    <label class="chk"><input type="checkbox" id="logo" checked> شعار النادي في الزاوية</label>
-    <label class="chk"><input type="checkbox" id="endcard" checked> بطاقة ختام باسم النادي</label>
+    <label class="rng"><span>شدة الفلتر</span><input type="range" id="vint" min="0" max="100" value="100"><output></output></label>
+    <div class="switches">
+      <label class="sw"><input type="checkbox" id="pulse" checked><i></i><span>نبضة مع كل ضربة</span></label>
+      <label class="sw"><input type="checkbox" id="logo" checked><i></i><span>شعار النادي</span></label>
+      <label class="sw"><input type="checkbox" id="endcard" checked><i></i><span>بطاقة ختام</span></label>
+    </div>
     <label class="fld"><span>عنوان في البداية (اختياري)</span><input id="title" placeholder="مثال: OSN U15 — حصة تدريبية"></label>
-    <label class="fld"><span>الجودة</span>
-      <select id="res"><option value="540">540p (أسرع)</option><option value="720" selected>720p (موصى به)</option><option value="1080">1080p (أبطأ)</option></select></label>
+    <div class="fld"><span>الجودة</span>
+      <select id="res" data-seg><option value="540">540p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select></div>
     <p class="hint" id="fxNote"></p>
   </section>
 
-  <section class="card" id="result" hidden>
-    <h2>الفيديو النهائي</h2>
+  <!-- result -->
+  <section class="card result" id="result" hidden>
+    <header class="hd"><i class="n ok">✓</i><h2>الفيديو جاهز</h2></header>
     <video id="outVideo" controls playsinline></video>
-    <div class="vbtns">
-      <button class="cta" id="shareVid" type="button">مشاركة</button>
-      <button class="cta alt" id="saveVid" type="button">حفظ في الهاتف</button>
+    <div class="two">
+      <button class="btn" id="shareVid" type="button">مشاركة</button>
+      <button class="btn ghost" id="saveVid" type="button">حفظ في الهاتف</button>
     </div>
   </section>
+
+  <footer class="foot">OSN · أولمبي الرياضي ندرومة</footer>
 </div>
 
+<!-- bottom dock -->
 <div class="dock">
-  <p class="status" id="status"></p>
-  <div class="bar"><i id="barFill"></i></div>
-  <div class="dbtns">
-    <button class="cta" id="export" type="button" disabled>🎬 صنع الفيديو النهائي</button>
-  </div>
+  <p class="status" id="status">اختر الأغنية والمقاطع للبدء</p>
+  <button class="btn main" id="export" type="button" disabled><span class="fill"></span><span class="lbl">صنع الفيديو النهائي</span></button>
 </div>
 
 <script src="app.js"></script>

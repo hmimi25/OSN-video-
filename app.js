@@ -7,6 +7,7 @@ function banner(msg, kind) {
   const p = document.createElement('p'); p.className = kind || 'error'; p.textContent = msg;
   const x = document.createElement('button'); x.textContent = '×'; x.onclick = () => p.remove();
   p.append(x); h.append(p);
+  if (kind !== 'error') setTimeout(() => p.remove(), 9000);
 }
 window.addEventListener('error', e => banner('خطأ: ' + (e.message || e.error)));
 window.addEventListener('unhandledrejection', e => banner('خطأ: ' + ((e.reason && e.reason.message) || e.reason)));
@@ -94,7 +95,7 @@ async function loadMusic(file) {
     st.music = { buf, ...an, name: file.name };
     $('#info').textContent = `✓ المدة ${Math.round(buf.duration)} ث · الإيقاع ${an.bpm.toFixed(1)} ضربة/دقيقة`;
     const s = $('#start'); s.max = Math.max(0, Math.floor(buf.duration - 5)); s.value = 0; syncOut(); $('#musicOpts').hidden = false;
-    refreshButtons(); drawFirst();
+    refreshButtons(); drawFirst(); drawWave();
   } catch (e) {
     st.music = null; $('#info').textContent = '';
     banner('تعذّر قراءة الأغنية: ' + (e.message || e) + '. جرّب ملف mp3 أو m4a، أو فيديو يحتوي الأغنية.', 'warn');
@@ -210,7 +211,7 @@ function drawFrame(pl, t) {                      // t = time inside the video (a
   if (flash > 0) { ctx.globalAlpha = flash; ctx.fillStyle = flashC; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   // overlays
   const ok = logoImg.complete && logoImg.naturalWidth;
-  if ($('#logo').checked && ok) { const lw = W * 0.16, lh = lw * logoImg.naturalHeight / logoImg.naturalWidth; ctx.globalAlpha = .95; ctx.drawImage(logoImg, W * 0.04, H * 0.035, lw, lh); ctx.globalAlpha = 1; }
+  if ($('#logo').checked && ok) { const lw = W * 0.18, lh = lw * logoImg.naturalHeight / logoImg.naturalWidth; ctx.globalAlpha = .92; ctx.drawImage(logoImg, W * 0.04, H * 0.035, lw, lh); ctx.globalAlpha = 1; }
   const title = $('#title').value.trim();
   if (title && t < 3) {
     const a = Math.max(0, Math.min(1, t / .4, (3 - t) / .5)); ctx.globalAlpha = a;
@@ -222,7 +223,12 @@ function drawFrame(pl, t) {                      // t = time inside the video (a
   if ($('#endcard').checked && t > pl.T - endLen) {
     const a = Math.min(1, (t - (pl.T - endLen)) / .6);
     ctx.globalAlpha = a * .9; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = a;
-    if (ok) { const lw = W * 0.55, lh = lw * logoImg.naturalHeight / logoImg.naturalWidth; ctx.drawImage(logoImg, (W - lw) / 2, (H - lh) / 2, lw, lh); }
+    if (ok) {
+      const lw = W * 0.42, lh = lw * logoImg.naturalHeight / logoImg.naturalWidth;
+      ctx.drawImage(logoImg, (W - lw) / 2, H * 0.34, lw, lh);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `900 ${Math.round(W * 0.06)}px Anton, Cairo, sans-serif`;
+      ctx.fillText('OLYMPIC SPORTS NEDROMA', W / 2, H * 0.34 + lh + W * 0.1, W * 0.9);
+    }
     ctx.globalAlpha = 1;
   }
   return si;
@@ -269,7 +275,7 @@ async function run(record) {
   gain.gain.setValueAtTime(1, t0 + pl.T - 1.2); gain.gain.linearRampToValueAtTime(0, t0 + pl.T);
   src.start(t0, pl.S, pl.T + 0.1);
   let cur = -1, pendingPause = null;
-  $('#stop').hidden = false; $('#play').hidden = true;
+  $('#stop').hidden = false; $('#play').hidden = true; if (record) $('#export').classList.add('busy'); buzz(15);
   if (record) $('#result').hidden = true;
   $('#barFill').style.width = '0';
   await new Promise(resolve => {
@@ -287,7 +293,9 @@ async function run(record) {
       if (pendingPause && tv > pendingPause.at) { pendingPause.clip.el.pause(); pendingPause = null; }
       const nx = pl.segs[si + 1];
       if (nx && !nx.prepped && nx.clip.type === 'video' && nx.clip !== seg.clip && tv > seg.b - 0.7) { nx.prepped = true; try { nx.clip.el.currentTime = nx.src; } catch (e) {} }
-      $('#barFill').style.width = (Math.max(0, t) / pl.T * 100) + '%';
+      const pct = Math.max(0, t) / pl.T * 100;
+      $('#barFill').style.width = pct + '%';
+      if (record) { const eb = $('#export'); eb.style.setProperty('--p', pct + '%'); eb.querySelector('.lbl').textContent = `جاري التسجيل… ${Math.round(pct)}%`; }
       $('#status').textContent = (record ? 'جاري صنع الفيديو… ' : 'معاينة ') + Math.max(0, t).toFixed(0) + ' / ' + Math.round(pl.T) + ' ث' + (record ? ' — ابقَ في هذه الصفحة' : '');
       requestAnimationFrame(tick);
     };
@@ -301,8 +309,10 @@ async function run(record) {
     await new Promise(r => { rec.onstop = r; try { rec.stop(); } catch (e) { r(); } });
     if (!job.stop && chunks.length) blob = new Blob(chunks, { type: (rec.mimeType || mime || 'video/webm').split(';')[0] });
   }
-  st.running = null; $('#stop').hidden = true; $('#play').hidden = false; refreshButtons(); drawFirst();
-  if (record && blob) showResult(blob);
+  st.running = null; $('#stop').hidden = true; $('#play').hidden = false;
+  { const eb = $('#export'); eb.classList.remove('busy'); eb.style.setProperty('--p', '0%'); eb.querySelector('.lbl').textContent = 'صنع الفيديو النهائي'; }
+  refreshButtons(); drawFirst();
+  if (record && blob) { showResult(blob); buzz([20, 40, 20]); }
   else $('#status').textContent = job.stop ? 'أُوقف.' : '';
   if (!record) $('#barFill').style.width = '0';
 }
@@ -316,7 +326,7 @@ function showResult(blob) {
   const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
   outFile = new File([blob], `OSN_video.${ext}`, { type: blob.type });
   if (outUrl) URL.revokeObjectURL(outUrl); outUrl = URL.createObjectURL(blob);
-  const v = $('#outVideo'); v.src = outUrl; $('#result').hidden = false;
+  const v = $('#outVideo'); v.src = outUrl; $('#result').hidden = false; refreshButtons();
   $('#status').textContent = `✓ الفيديو جاهز (${(blob.size / 1048576).toFixed(1)} MB، ${ext})`;
   $('#barFill').style.width = '100%';
   if (ext === 'webm') banner('هذا المتصفح أنتج الفيديو بصيغة WebM. إن لم يقبلها فيسبوك أو تيك توك فافتح التطبيق من Chrome حديث على أندرويد للحصول على MP4.', 'warn');
@@ -339,7 +349,7 @@ function loadClip(file) {
 async function addClips(files) {
   $('#status').textContent = 'جاري تحميل الملفات…';
   for (const f of files) { const c = await loadClip(f); if (c) st.clips.push(c); else banner('تعذّر فتح الملف: ' + f.name, 'warn'); }
-  $('#status').textContent = ''; renderClips(); drawFirst(); buildThumbs();
+  $('#status').textContent = ''; renderClips(); drawFirst(); buildThumbs(); drawWave();
 }
 function renderClips() {
   const s = $('#clipStrip'); s.replaceChildren();
@@ -400,15 +410,53 @@ function syncOut() { document.querySelectorAll('.rng').forEach(l => { const i = 
 function refreshButtons() {
   const ok = !!(st.music && st.clips.length), busy = !!st.running;
   $('#play').disabled = !ok || busy; $('#export').disabled = !ok || busy; $('#replay').disabled = !ok || (busy && !!(st.running && st.running.stop));
+  const d = { music: !!st.music, clips: st.clips.length > 0, make: !!outUrl };
+  document.querySelectorAll('#steps li').forEach(li => li.classList.toggle('done', d[li.dataset.s]));
+  $('#musicTag').textContent = st.music ? `${Math.round(st.music.bpm)} BPM` : ''; $('#musicTag').classList.toggle('ok', !!st.music);
+  $('#clipTag').textContent = st.clips.length ? st.clips.length + ' ملف' : ''; $('#clipTag').classList.toggle('ok', st.clips.length > 0);
+  $('#vsheet').classList.toggle('live', st.clips.length > 0);
+  $('#musicDrop').classList.toggle('has', !!st.music); $('#clipDrop').classList.toggle('has', st.clips.length > 0);
+  if (!st.running) $('#status').textContent = !st.music && !st.clips.length ? 'اختر الأغنية والمقاطع للبدء' : !st.music ? 'اختر الأغنية' : !st.clips.length ? 'أضف فيديوهات أو صورًا' : (outUrl ? $('#status').textContent : 'جاهز: عاين ثم اصنع الفيديو');
+}
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+/* segmented controls: every <select data-seg> becomes a row of buttons (the select stays as the value holder) */
+function buildSegs() {
+  document.querySelectorAll('select[data-seg]').forEach(sel => {
+    const seg = document.createElement('div'); seg.className = 'seg'; sel.hidden = true; sel.after(seg);
+    const paint = () => [...seg.children].forEach(b => b.classList.toggle('on', b.dataset.v === sel.value));
+    [...sel.options].forEach(o => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = o.textContent; b.dataset.v = o.value;
+      b.onclick = () => { sel.value = o.value; paint(); buzz(8); sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); };
+      seg.append(b);
+    });
+    paint();
+  });
+}
+
+/* waveform of the song with the used window and the cut points */
+function drawWave() {
+  const m = st.music, c = $('#wave'); if (!m) return;
+  const g = c.getContext('2d'), W = c.width, H = c.height;
+  if (!m.bars) { const n = 220, bars = new Float32Array(n), env = m.env, per = env.length / n; let mx = 0; for (let i = 0; i < n; i++) { let s = 0, a = Math.floor(i * per), b = Math.max(a + 1, Math.floor((i + 1) * per)); for (let j = a; j < b; j++) s = Math.max(s, env[j]); bars[i] = s; mx = Math.max(mx, s); } for (let i = 0; i < n; i++) bars[i] /= mx || 1; m.bars = bars; }
+  g.clearRect(0, 0, W, H);
+  const dur = m.duration, S = +$('#start').value, len = Math.min(+$('#len').value, dur - S), n = m.bars.length, bw = W / n;
+  g.fillStyle = '#ffe1002e'; g.fillRect(S / dur * W, 0, len / dur * W, H);
+  for (let i = 0; i < n; i++) { const h = Math.max(3, m.bars[i] * (H - 14)), x = i * bw, inWin = (i + .5) / n * dur >= S && (i + .5) / n * dur <= S + len; g.fillStyle = inWin ? '#ffe100' : '#4b586b'; g.fillRect(x + 1, (H - h) / 2, Math.max(1, bw - 2), h); }
+  try { const pl = plan(); g.fillStyle = '#ffffffcc'; pl.segs.forEach((sg, i) => { if (i) g.fillRect((pl.S + sg.a) / dur * W - 1, 0, 2, H); }); } catch (e) {}
 }
 function init() {
-  buildFilters(); setRes(); syncOut(); drawFirst(); initInstall();
+  buildFilters(); buildSegs(); setRes(); syncOut(); drawFirst(); initInstall(); refreshButtons();
   $('#fxNote').textContent = HAS_CTX_FILTER ? '' : 'هذا المتصفح (غالبًا Safari) لا يدعم فلاتر الفيديو الكاملة، ستظهر ألوان الفلتر فقط. للحصول على أفضل نتيجة استعمل Chrome على أندرويد.';
   if (!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream)) banner('هذا المتصفح لا يدعم تسجيل الفيديو. افتح التطبيق من Chrome على أندرويد أو الحاسوب.', 'warn');
   $('#music').addEventListener('change', e => { if (e.target.files[0]) loadMusic(e.target.files[0]); e.target.value = ''; });
   $('#clips').addEventListener('change', e => { addClips([...e.target.files]); e.target.value = ''; });
   $('#clipClear').addEventListener('click', () => { st.clips = []; renderClips(); drawFirst(); });
   document.querySelectorAll('input[type=range]').forEach(i => i.addEventListener('input', () => { syncOut(); if (!st.running) drawFirst(); }));
+  ['start', 'len', 'every', 'tempo', 'mode', 'trans', 'shuffle'].forEach(id => $('#' + id).addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); }));
+  { const w = $('#wave'), pick = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; const s = $('#start'); s.value = Math.max(0, Math.min(+s.max, Math.round(x * st.music.duration * 2) / 2)); s.dispatchEvent(new Event('input', { bubbles: true })); };
+    let down = false; w.addEventListener('pointerdown', e => { down = true; w.setPointerCapture(e.pointerId); pick(e); }); w.addEventListener('pointermove', e => { if (down) pick(e); }); w.addEventListener('pointerup', () => { down = false; }); }
+  $('#installBtn').addEventListener('click', () => buzz(8));
   ['pulse', 'logo', 'endcard', 'title'].forEach(id => $('#' + id).addEventListener('input', () => { if (!st.running) drawFirst(); }));
   $('#res').addEventListener('change', () => { setRes(); drawFirst(); });
   $('#play').addEventListener('click', () => run(false));
