@@ -173,25 +173,59 @@ function plan() {
     const tr = useRef ? (i ? refTr[i - 1] : 'none') : (T === 'mix' ? MIX[i % MIX.length] : T);
     segs.push({ a: cuts[i], b: cuts[i + 1], clip: c, src, prepped: false, tr, dir: i % 2 ? -1 : 1 });
   }
-  return { S, T: len, segs, beats };
+  const director = !!$('#director').checked;
+  if (director) applyDirector(segs, beats, $('#slow').value);
+  segs.forEach(sg => { sg.prepped = false; });
+  return { S, T: len, segs, beats, director };
 }
 
+/* ---------- speed ramps / slow motion ---------- */
+const ease = x => x * x * (3 - 2 * x);
+function rateAt(seg, u) {                         // fast → slow-motion hold on the beat → fast again
+  const f = seg.prof.floor;
+  if (u < 0.3) return 1.25 + (f - 1.25) * ease(u / 0.3);
+  if (u < 0.62) return f;
+  return f + (1.7 - f) * ease((u - 0.62) / 0.38);
+}
+function consumed(seg, d, u1) { let s = 0; const n = 60; for (let i = 0; i < n; i++) { const u = (i + .5) / n * u1; s += rateAt(seg, u) * (u1 / n) * d; } return s; }   // seconds of source used
+
 /* ---------- drawing ---------- */
-function drawMedia(media, mw, mh, W, H, zoom) {
+function drawMedia(media, mw, mh, W, H, zoom, fx) {
   const sc = Math.max(W / mw, H / mh) * zoom, dw = mw * sc, dh = mh * sc;
-  ctx.drawImage(media, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  let x0 = (W - dw) / 2;
+  if (fx != null && dw > W + 1) x0 = Math.min(0, Math.max(W - dw, W / 2 - fx * dw));      // reframe: keep the action in the 9:16 window
+  ctx.drawImage(media, x0, (H - dh) / 2, dw, dh);
 }
 const rnd = x => { const q = Math.sin(x * 12.9898) * 43758.5453; return q - Math.floor(q); };   // deterministic noise: preview == export
 function paint(c, W, H, o) {
   if (c.type === 'video' && c.el.readyState < 2) return;
-  const spec = FILTERS[st.filter] || FILTERS.none, k = o.k, base = HAS_CTX_FILTER ? st.adj.css : '', preset = HAS_CTX_FILTER ? spec.css : '';
+  const spec = FILTERS[st.filter] || FILTERS.none, k = o.k, ab = c.autoB && Math.abs(c.autoB - 1) > 0.02 ? `brightness(${c.autoB.toFixed(3)}) ` : '';
+  const base = HAS_CTX_FILTER ? (ab + st.adj.css).trim() : '', preset = HAS_CTX_FILTER ? spec.css : '';
   const usePreset = !!preset && k > 0, al = o.alpha == null ? 1 : o.alpha;
+  const blend = c.type === 'video' && c.blend && c.have >= 2 && c.el.playbackRate < 0.85;
+  const draw = () => {
+    if (!blend) { drawMedia(c.el, c.w, c.h, W, H, o.kb, o.fx); return; }
+    const a0 = ctx.globalAlpha, a = Math.max(0, Math.min(1, (performance.now() - c.fAt) / 1000 / (c.fdt / Math.max(.2, c.el.playbackRate))));
+    drawMedia(c.snap[c.si ^ 1], c.snapW, c.snapH, W, H, o.kb, o.fx); ctx.globalAlpha = a0 * a; drawMedia(c.snap[c.si], c.snapW, c.snapH, W, H, o.kb, o.fx); ctx.globalAlpha = a0;   // frame blending = smooth slow-motion
+  };
   ctx.save(); ctx.translate(W / 2 + (o.dx || 0), H / 2 + (o.dy || 0)); if (o.rot) ctx.rotate(o.rot); ctx.scale(o.zoom, o.zoom); ctx.translate(-W / 2, -H / 2);
   try {
-    if (!usePreset || k < 1) { ctx.globalAlpha = al; ctx.filter = base || 'none'; drawMedia(c.el, c.w, c.h, W, H, o.kb); }
-    if (usePreset) { ctx.globalAlpha = al * k; ctx.filter = (base + ' ' + preset).trim(); drawMedia(c.el, c.w, c.h, W, H, o.kb); }
+    if (!usePreset || k < 1) { ctx.globalAlpha = al; ctx.filter = base || 'none'; draw(); }
+    if (usePreset) { ctx.globalAlpha = al * k; ctx.filter = (base + ' ' + preset).trim(); draw(); }
   } catch (e) { /* not ready yet */ }
   ctx.filter = 'none'; ctx.restore(); ctx.globalAlpha = 1;
+}
+function startBlend(c) {
+  if (c.type !== 'video' || c.blend || !c.el.requestVideoFrameCallback) return;
+  const sw = Math.min(c.w, 720), sh = Math.round(sw * c.h / c.w), mk = () => { const k = document.createElement('canvas'); k.width = sw; k.height = sh; return k; };
+  Object.assign(c, { blend: true, snap: [mk(), mk()], si: 0, lastMT: -1, fdt: 1 / 30, fAt: performance.now() - 1e3, snapW: sw, snapH: sh, have: 0 });
+  const cb = (now, meta) => {
+    if (!c.blend) return;
+    c.si ^= 1; try { c.snap[c.si].getContext('2d').drawImage(c.el, 0, 0, sw, sh); } catch (e) {}
+    if (c.lastMT >= 0 && meta.mediaTime > c.lastMT) c.fdt = Math.min(0.12, meta.mediaTime - c.lastMT);
+    c.lastMT = meta.mediaTime; c.fAt = now; c.have = Math.min(2, c.have + 1); c.el.requestVideoFrameCallback(cb);
+  };
+  c.el.requestVideoFrameCallback(cb);
 }
 let grainPat = null;
 function drawFx(W, H, k, t) {
@@ -240,8 +274,8 @@ function drawFrame(pl, t) {                      // t = time inside the video (a
     }
   }
   if (under) paint(under, W, H, { zoom: 1, kb: 1, k });
-  if (o2) paint(c, W, H, { zoom, kb, k, dx: o2.dx || 0, dy: o2.dy || 0, alpha: 0.35 });   // motion ghost
-  paint(c, W, H, { zoom, kb, k, dx, dy, rot });
+  if (o2) paint(c, W, H, { zoom, kb, k, dx: o2.dx || 0, dy: o2.dy || 0, alpha: 0.35, fx: seg.fx });   // motion ghost
+  paint(c, W, H, { zoom, kb, k, dx, dy, rot, fx: seg.fx });
   drawFx(W, H, k, t);
   if (glitch > 0) {                              // horizontal slice displacement + colour fringes
     const n = 9, q = Math.floor(t * 50);
@@ -327,11 +361,16 @@ async function run(record) {
       if (si !== cur) {
         if (pendingPause) { pendingPause.clip.el.pause(); pendingPause = null; }
         if (cur >= 0 && pl.segs[cur].clip.type === 'video' && pl.segs[cur].clip !== seg.clip) pendingPause = { clip: pl.segs[cur].clip, at: tv + 0.25 };
-        cur = si;
+        if (cur >= 0) pl.segs[cur].clip.blend = false;
+        cur = si; if (seg.prof) startBlend(seg.clip);
         if (seg.clip.type === 'video') { const v = seg.clip.el; if (!seg.prepped) { try { v.currentTime = seg.src; } catch (e) {} } v.play().catch(() => {}); }
       }
       if (pendingPause && tv > pendingPause.at) { pendingPause.clip.el.pause(); pendingPause = null; }
-      if (seg.clip.type === 'video') { const sl = seg.b - seg.a, u = Math.max(0, Math.min(1, (tv - seg.a) / sl)); try { seg.clip.el.playbackRate = (st.adj.ramp && sl > 0.45) ? Math.max(0.5, Math.min(2, 0.55 + 1.25 * Math.pow(u, 1.4))) : 1; } catch (e) {} }
+      if (seg.clip.type === 'video') {
+        const sl = seg.b - seg.a, u = Math.max(0, Math.min(1, (tv - seg.a) / sl)); let r = 1;
+        if (seg.prof) r = rateAt(seg, u); else if (!pl.director && st.adj.ramp && sl > 0.45) r = Math.max(0.5, Math.min(2, 0.55 + 1.25 * Math.pow(u, 1.4)));
+        try { seg.clip.el.playbackRate = Math.max(0.25, Math.min(2.5, r)); } catch (e) {}
+      }
       const nx = pl.segs[si + 1];
       if (nx && !nx.prepped && nx.clip.type === 'video' && nx.clip !== seg.clip && tv > seg.b - 0.7) { nx.prepped = true; try { nx.clip.el.currentTime = nx.src; } catch (e) {} }
       const pct = Math.max(0, t) / pl.T * 100;
@@ -390,7 +429,7 @@ function loadClip(file) {
 async function addClips(files) {
   $('#status').textContent = 'جاري تحميل الملفات…';
   for (const f of files) { const c = await loadClip(f); if (c) st.clips.push(c); else banner('تعذّر فتح الملف: ' + f.name, 'warn'); }
-  $('#status').textContent = ''; renderClips(); drawFirst(); buildThumbs(); drawWave();
+  $('#status').textContent = ''; renderClips(); drawFirst(); buildThumbs(); drawWave(); analyseAllClips();
 }
 function renderClips() {
   const s = $('#clipStrip'); s.replaceChildren();
@@ -540,6 +579,85 @@ function readAdj() {
   const cm = $('#osnConv'); if (cm) { const a = sharp; cm.setAttribute('kernelMatrix', `0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0`); }
 }
 
+/* ---------- find the best moments inside every video (sharp, moving, well exposed) ---------- */
+async function analyseClip(c, onP) {
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.src = c.url;
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('video')); });
+  const dur = Math.min(c.dur, 120), w = 64, h = 112, cn = document.createElement('canvas'); cn.width = w; cn.height = h;
+  const g = cn.getContext('2d', { willReadFrequently: true }), S = []; let prev = null, lastT = -1;
+  const grab = t => {
+    if (t - lastT < 0.12) return; lastT = t;
+    g.drawImage(v, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h); let l = 0;
+    for (let p = 0, i = 0; p < w * h; p++, i += 4) { gray[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; l += gray[p]; }
+    let sh = 0, cnt = 0; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const p = y * w + x, lap = 4 * gray[p] - gray[p - 1] - gray[p + 1] - gray[p - w] - gray[p + w]; sh += lap * lap; cnt++; }
+    let mo = 0, sx = 0, sc = 0; if (prev) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = y * w + x, df = Math.abs(gray[p] - prev[p]); mo += df; if (df > 22) { sx += x; sc++; } }
+    S.push({ t, l: l / (w * h) / 255, sh: sh / cnt, mo: prev ? mo / (w * h) / 255 : 0, cx: sc > 8 ? sx / sc / w : 0.5 }); prev = gray;
+  };
+  if (v.requestVideoFrameCallback) {
+    await new Promise(res => {
+      let done = false; const fin = () => { if (!done) { done = true; try { v.pause(); } catch (e) {} res(); } };
+      const cb = (now, meta) => { grab(meta.mediaTime); onP && onP(Math.min(1, meta.mediaTime / dur)); if (v.ended || meta.mediaTime >= dur - 0.05) fin(); else v.requestVideoFrameCallback(cb); };
+      v.requestVideoFrameCallback(cb); v.onended = fin; v.playbackRate = Math.min(8, Math.max(2, dur > 30 ? 6 : 4)); v.play().catch(fin);
+      setTimeout(fin, dur * 400 + 15000);
+    });
+  } else { for (let t = 0; t < dur; t += 0.25) { await new Promise(r => { v.onseeked = r; v.currentTime = t; }); grab(t); onP && onP(t / dur); } }
+  if (S.length < 4) return;
+  const maxSh = Math.max(...S.map(x => x.sh)) || 1, meanL = S.reduce((a, x) => a + x.l, 0) / S.length, len = Math.min(1.4, dur), wins = [];
+  for (let a = 0; a + len <= dur + 1e-6; a += 0.25) {
+    const m = S.filter(x => x.t >= a && x.t < a + len); if (m.length < 2) continue;
+    const av = k => m.reduce((p, x) => p + x[k], 0) / m.length, pk = m.reduce((p, x) => x.mo > p.mo ? x : p, m[0]);
+    const sharpN = av('sh') / maxSh, moN = Math.min(1, av('mo') / 0.09), L = av('l'), expo = 1 - Math.min(1, Math.abs(L - 0.45) * 2.2);
+    let score = 0.42 * sharpN + 0.38 * moN + 0.2 * expo; if (L < 0.07 || L > 0.96) score *= 0.2;
+    wins.push({ start: a, len, peak: pk.t, pm: Math.min(1, pk.mo / 0.06), cx: av('cx'), score });
+  }
+  wins.sort((p, q) => q.score - p.score);
+  const picked = []; for (const wv of wins) { if (picked.length >= 8) break; if (picked.every(p => Math.abs(p.start - wv.start) >= 1.4)) picked.push(wv); }
+  c.moments = picked; c.autoB = Math.max(0.85, Math.min(1.25, 0.46 / Math.max(0.05, meanL))); c.analyzed = true;
+}
+async function analyseAllClips() {
+  if (st.analyzing) return; st.analyzing = true;
+  try {
+    for (let i = 0; i < st.clips.length; i++) {
+      const c = st.clips[i]; if (c.type !== 'video' || c.analyzed || c.failed) continue;
+      const vids = st.clips.filter(x => x.type === 'video'), idx = vids.indexOf(c) + 1;
+      try { await analyseClip(c, p => { $('#dirInfo').textContent = `جاري تحليل أفضل اللقطات… فيديو ${idx}/${vids.length} (${Math.round(p * 100)}%)`; }); } catch (e) { c.failed = true; }
+    }
+  } finally { st.analyzing = false; }
+  const vids = st.clips.filter(x => x.type === 'video'), ok = vids.filter(x => x.analyzed), mm = ok.reduce((a, x) => a + x.moments.length, 0);
+  $('#dirInfo').textContent = vids.length ? `✓ حلّلت ${ok.length} فيديو ووجدت ${mm} لقطة مميزة` : (st.clips.length ? 'الصور ستُوزَّع بحركة تقريب سينمائية.' : '');
+  $('#dirTag').textContent = ok.length ? `${mm} لقطة` : ''; $('#dirTag').classList.toggle('ok', ok.length > 0);
+  if (st.music && st.clips.length) drawWave();
+  if (st.clips.some(x => x.type === 'video' && !x.analyzed && !x.failed)) analyseAllClips();
+}
+/* the "director": best moments go to the strongest beats, action lands on the cut, slow-motion on the biggest hits */
+function applyDirector(segs, beats, amount) {
+  const cand = [];
+  st.clips.forEach(c => {
+    if (c.type === 'video') (c.moments && c.moments.length ? c.moments : [{ start: 0, len: Math.min(1.4, c.dur), peak: Math.min(.5, c.dur / 2), pm: 0.3, cx: 0.5, score: 0.3 }]).forEach(m => cand.push({ c, m, score: m.score, used: 0 }));
+    else cand.push({ c, m: null, score: 0.42, used: 0 });
+  });
+  if (!cand.length) return;
+  const beatE = t => { let e = 0.6; for (const b of beats) { if (b.t <= t + 0.05) e = b.e; else break; } return e; };
+  const energy = segs.map(sg => beatE(sg.a)), order = segs.map((_, i) => i).sort((p, q) => energy[q] - energy[p] || p - q);
+  const picks = [], floor = amount === 'strong' ? 0.25 : 0.42, eThr = amount === 'strong' ? 0.55 : 0.8;
+  order.forEach((i, rank) => {
+    const sg = segs[i], d = sg.b - sg.a, prevClip = segs[i - 1] && segs[i - 1].clip, prevPick = picks[i - 1];
+    let best = null, bs = -1;
+    cand.forEach(x => { let sc = x.score - 0.45 * x.used - (x.c === prevClip ? 0.25 : 0) - (prevPick === x ? 1 : 0) + Math.random() * 0.04; if (x.c.type === 'image' && energy[i] > 0.9) sc -= 0.2; if (sc > bs) { bs = sc; best = x; } });
+    best.used++; picks[i] = best; const c = best.c; sg.clip = c;
+    if (c.type === 'video') {
+      const m = best.m, slow = amount !== 'off' && d >= 0.7 && m.pm >= 0.5 && energy[i] >= eThr && c.dur > 2.2;
+      sg.fx = c.w > c.h * 0.9 ? m.cx : null;
+      if (slow) {
+        sg.prof = { floor };
+        const span = consumed(sg, d, 1), hit = consumed(sg, d, 0.46);
+        sg.src = Math.max(0, Math.min(c.dur - span - 0.05, m.peak - hit));
+      } else sg.src = Math.max(0, Math.min(c.dur - d - 0.05, m.peak - d * 0.4));
+      if (!(sg.src >= 0)) sg.src = 0;
+    }
+  });
+}
+
 /* ---------- install button ---------- */
 let deferred = null;
 function initInstall() {
@@ -604,7 +722,7 @@ function init() {
   if (!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream)) banner('هذا المتصفح لا يدعم تسجيل الفيديو. افتح التطبيق من Chrome على أندرويد أو الحاسوب.', 'warn');
   $('#music').addEventListener('change', e => { if (e.target.files[0]) loadMusic(e.target.files[0]); e.target.value = ''; });
   $('#clips').addEventListener('change', e => { addClips([...e.target.files]); e.target.value = ''; });
-  $('#clipClear').addEventListener('click', () => { st.clips = []; renderClips(); drawFirst(); });
+  $('#clipClear').addEventListener('click', () => { st.clips = []; renderClips(); drawFirst(); $('#dirInfo').textContent = ''; $('#dirTag').textContent = ''; });
   document.querySelectorAll('input[type=range]').forEach(i => i.addEventListener('input', () => { syncOut(); if (!st.running) drawFirst(); }));
   ['start', 'len', 'every', 'tempo', 'mode', 'trans', 'shuffle'].forEach(id => $('#' + id).addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); }));
   { const w = $('#wave'), pick = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; const s = $('#start'); s.value = Math.max(0, Math.min(+s.max, Math.round(x * st.music.duration * 2) / 2)); s.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -614,6 +732,7 @@ function init() {
   $('#adjReset').addEventListener('click', resetAdj);
   $('#ref').addEventListener('change', e => { if (e.target.files[0]) loadReference(e.target.files[0]); e.target.value = ''; });
   $('#refClear').addEventListener('click', () => { st.style = null; $('#refInfo').textContent = ''; $('#refName').textContent = 'اختر فيديو الإديت المرجعي'; $('#refTools').hidden = true; $('#cRef').classList.remove('has'); if (st.music && st.clips.length) drawWave(); });
+  ['director', 'slow'].forEach(id => $('#' + id).addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); }));
   $('#useRef').addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); });
   ['pulse', 'logo', 'endcard', 'title'].forEach(id => $('#' + id).addEventListener('input', () => { if (!st.running) drawFirst(); }));
   $('#res').addEventListener('change', () => { setRes(); drawFirst(); });

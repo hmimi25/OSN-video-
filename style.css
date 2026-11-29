@@ -171,3 +171,6 @@ input[type=range]{direction:ltr}
 .analysis div:first-child{color:var(--acc);font-weight:700}
 #cRef.busy .drop{opacity:.6;pointer-events:none}
 .more[open]>summary{margin-bottom:4px}
+
+.n.star{background:linear-gradient(135deg,#ffe100,#ff9a3c);font-size:14px}
+.dir{border-color:#ffe10033;background:linear-gradient(180deg,#ffe1000d,var(--s1) 60%)}
