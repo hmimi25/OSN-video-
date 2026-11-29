@@ -1,4 +1,4 @@
-const VERSION = 'osn-video-v1';
+const VERSION = 'osn-video-v2';
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'crest.png', 'favicon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'manifest.json'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 

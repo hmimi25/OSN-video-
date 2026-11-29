@@ -20,6 +20,7 @@
 </head>
 <body>
 <div id="osnBanner" role="status"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="osnSharp" color-interpolation-filters="sRGB"><feConvolveMatrix id="osnConv" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true"/></filter></svg>
 
 <div class="shell">
 
@@ -91,7 +92,7 @@
       <div class="fld"><span>أسلوب القصّ</span>
         <select id="every" data-seg><option value="smart" selected>ذكي</option><option value="1">كل ضربة</option><option value="2">ضربتين</option><option value="4">4 ضربات</option><option value="8">8 ضربات</option></select></div>
       <div class="fld"><span>نوع الانتقال</span>
-        <select id="trans" data-seg><option value="mix" selected>متنوّع</option><option value="punch">تكبير</option><option value="slide">انزلاق</option><option value="dip">وميض</option><option value="none">مباشر</option></select></div>
+        <select id="trans" data-seg><option value="mix" selected>متنوّع</option><option value="punch">تكبير</option><option value="push">دفع</option><option value="slide">انزلاق</option><option value="whip">سحب</option><option value="flash">وميض</option><option value="twist">التفاف</option><option value="glitch">غليتش</option><option value="none">مباشر</option></select></div>
 
       <details class="more">
         <summary>إعدادات الإيقاع المتقدمة</summary>
@@ -119,12 +120,43 @@
     <span id="clipCount" hidden></span>
   </section>
 
-  <!-- 3 look -->
+  <!-- 3 reference edit -->
+  <section class="card" id="cRef">
+    <header class="hd"><i class="n">3</i><h2>تقليد أسلوب إديت</h2><span class="tag">اختياري</span></header>
+    <label class="drop" id="refDrop">
+      <input id="ref" type="file" accept="video/*" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.6L20 9.3l-4.2 3.9 1.2 5.8L12 16l-5 3 1.2-5.8L4 9.3l5.6-.7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <b id="refName">اختر فيديو الإديت المرجعي</b>
+      <small>احفظ إديتًا أعجبك من تيك توك واختره هنا</small>
+    </label>
+    <div class="analysis" id="refInfo"></div>
+    <div id="refTools" hidden>
+      <label class="sw"><input type="checkbox" id="useRef" checked><i></i><span>طبّق أسلوب المرجع على أغنيتي</span></label>
+      <p class="hint">يقلّد التطبيق طول اللقطات (بعدد الضربات) ونوع الانتقالات وألوان الإديت، على إيقاع أغنيتك أنت. لا ينسخ صور المرجع ولا صوته.</p>
+      <button class="link" id="refClear" type="button">إزالة المرجع</button>
+    </div>
+  </section>
+
+  <!-- 4 look -->
   <section class="card">
-    <header class="hd"><i class="n">3</i><h2>الفلتر والتأثيرات</h2></header>
+    <header class="hd"><i class="n">4</i><h2>الفلتر والتأثيرات</h2></header>
     <div class="presets" id="vfilters"></div>
     <label class="rng"><span>شدة الفلتر</span><input type="range" id="vint" min="0" max="100" value="100"><output></output></label>
+    <details class="more" open>
+      <summary>ضبط الصورة لكل المقاطع</summary>
+      <label class="sw"><input type="checkbox" id="auto" checked><i></i><span>تحسين الجودة تلقائيًا (حدّة + ألوان أوضح)</span></label>
+      <label class="rng"><span>السطوع</span><input type="range" id="adjBri" min="-40" max="40" value="0"><output></output></label>
+      <label class="rng"><span>التباين</span><input type="range" id="adjCon" min="-40" max="40" value="0"><output></output></label>
+      <label class="rng"><span>التشبّع</span><input type="range" id="adjSat" min="-60" max="60" value="0"><output></output></label>
+      <label class="rng"><span>دفء / برودة</span><input type="range" id="adjWarm" min="-100" max="100" value="0"><output></output></label>
+      <label class="rng"><span>الحدّة</span><input type="range" id="adjSharp" min="0" max="100" value="0"><output></output></label>
+      <label class="rng"><span>تعتيم الأطراف</span><input type="range" id="adjVig" min="0" max="100" value="0"><output></output></label>
+      <label class="rng"><span>حبيبات الفيلم</span><input type="range" id="adjGrain" min="0" max="100" value="0"><output></output></label>
+      <button class="link" id="adjReset" type="button">إعادة الضبط</button>
+    </details>
     <div class="switches">
+      <label class="sw"><input type="checkbox" id="shake" checked><i></i><span>اهتزاز كاميرا على الضربات القوية</span></label>
+      <label class="sw"><input type="checkbox" id="ramp" checked><i></i><span>سرعة متغيّرة: بطيء ثم سريع</span></label>
       <label class="sw"><input type="checkbox" id="pulse" checked><i></i><span>نبضة مع كل ضربة</span></label>
       <label class="sw"><input type="checkbox" id="logo" checked><i></i><span>شعار النادي</span></label>
       <label class="sw"><input type="checkbox" id="endcard" checked><i></i><span>بطاقة ختام</span></label>

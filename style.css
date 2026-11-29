@@ -164,3 +164,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 input[type=range]{direction:ltr}
+
+.analysis{font-size:12.5px;color:var(--txt);line-height:1.8}
+.analysis:empty{display:none}
+.analysis div{padding:2px 0}
+.analysis div:first-child{color:var(--acc);font-weight:700}
+#cRef.busy .drop{opacity:.6;pointer-events:none}
+.more[open]>summary{margin-bottom:4px}
