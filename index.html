@@ -120,6 +120,19 @@
     <span id="clipCount" hidden></span>
   </section>
 
+  <!-- intro / outro -->
+  <section class="card" id="cIO">
+    <header class="hd"><i class="n star">▶</i><h2>الإنترو والأوترو</h2></header>
+    <label class="sw"><input type="checkbox" id="introOn" checked><i></i><span>إنترو الشعار في البداية وأوترو في النهاية</span></label>
+    <p class="hint" id="ioInfo">جاري تحميل الإنترو…</p>
+    <div class="two">
+      <label class="btn ghost filebtn">إنترو مخصص<input id="introFile" type="file" accept="video/*" hidden></label>
+      <label class="btn ghost filebtn">أوترو مخصص<input id="outroFile" type="file" accept="video/*" hidden></label>
+    </div>
+    <p class="hint">الأوترو الافتراضي هو نفس الإنترو معكوسًا (الصورة والصوت). إذا اخترتَ إنترو مخصصًا فسيعكسه التطبيق تلقائيًا ليصنع الأوترو، إلا إذا اخترتَ أوترو خاصًا.</p>
+    <button class="link" id="ioReset" type="button">العودة إلى إنترو OSN الافتراضي</button>
+  </section>
+
   <!-- director -->
   <section class="card dir" id="cDir">
     <header class="hd"><i class="n star">✦</i><h2>المخرج الذكي</h2><span class="tag" id="dirTag"></span></header>
@@ -142,7 +155,11 @@
     <div class="analysis" id="refInfo"></div>
     <div id="refTools" hidden>
       <label class="sw"><input type="checkbox" id="useRef" checked><i></i><span>طبّق أسلوب المرجع على أغنيتي</span></label>
-      <p class="hint">يقلّد التطبيق طول اللقطات (بعدد الضربات) ونوع الانتقالات وألوان الإديت، على إيقاع أغنيتك أنت. لا ينسخ صور المرجع ولا صوته.</p>
+      <label class="sw"><input type="checkbox" id="refSpeed" checked><i></i><span>انسخ السرعة: سلو موشن وتسريع</span></label>
+      <label class="sw"><input type="checkbox" id="refRev" checked><i></i><span>انسخ الريفارس (الرجوع للخلف)</span></label>
+      <div class="fld"><span>توقيت القصّات</span>
+        <select id="refTime" data-seg><option value="beat" selected>على ضربات أغنيتي</option><option value="exact">نفس توقيت المرجع بالثانية</option></select></div>
+      <p class="hint">يقلّد التطبيق طول اللقطات ونوع الانتقالات والألوان وسرعة كل لقطة (سلو موشن/تسريع) والريفارس، على أغنيتك أنت. «نفس توقيت المرجع» مناسب إذا كانت أغنيتك هي نفس أغنية المرجع. لا ينسخ صور المرجع ولا صوته. الكشف عن السرعة والريفارس تقديري.</p>
       <button class="link" id="refClear" type="button">إزالة المرجع</button>
     </div>
   </section>
@@ -167,6 +184,7 @@
     <div class="switches">
       <label class="sw"><input type="checkbox" id="shake" checked><i></i><span>اهتزاز كاميرا على الضربات القوية</span></label>
       <label class="sw"><input type="checkbox" id="ramp" checked><i></i><span>سرعة متغيّرة: بطيء ثم سريع</span></label>
+      <label class="sw"><input type="checkbox" id="rewind"><i></i><span>ريفارس: رجوع للخلف على بعض الضربات القوية</span></label>
       <label class="sw"><input type="checkbox" id="pulse" checked><i></i><span>نبضة مع كل ضربة</span></label>
       <label class="sw"><input type="checkbox" id="logo" checked><i></i><span>شعار النادي</span></label>
       <label class="sw"><input type="checkbox" id="endcard" checked><i></i><span>بطاقة ختام</span></label>

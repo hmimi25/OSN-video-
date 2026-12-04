@@ -38,6 +38,89 @@ const st = { clips: [], music: null, filter: 'osn', running: null, actx: null, s
 const cv = $('#stage'), ctx = cv.getContext('2d');
 const logoImg = new Image(); logoImg.src = 'crest.png';
 
+/* ---------- frame bank: frames of a video range kept as JPEGs, so they can be played BACKWARDS (reverse / rewind / outro) ---------- */
+const seekTo = (el, t) => new Promise(res => { if (Math.abs(el.currentTime - t) < 0.01 && el.readyState >= 2) return res(); let d = false; const f = () => { if (!d) { d = true; res(); } }; el.addEventListener('seeked', f, { once: true }); try { el.currentTime = t; } catch (e) { f(); } setTimeout(f, 2500); });
+async function captureFrames(el, t0, t1, maxW = 960) {
+  const sw = Math.min(el.videoWidth || 640, maxW), sh = Math.round(sw * (el.videoHeight || 360) / (el.videoWidth || 640));
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh; const g = c.getContext('2d'), frames = [], jobs = [];
+  const take = mt => { g.drawImage(el, 0, 0, sw, sh); jobs.push(new Promise(r => c.toBlob(b => { if (b) frames.push({ t: mt, blob: b }); r(); }, 'image/jpeg', .9))); };
+  el.muted = true;
+  if (el.requestVideoFrameCallback) {
+    await seekTo(el, t0); el.playbackRate = 1;
+    await new Promise(res => {
+      let done = false; const fin = () => { if (!done) { done = true; try { el.pause(); } catch (e) {} res(); } };
+      const cb = (now, meta) => { if (done) return; const mt = meta.mediaTime; if (mt >= t0 - 0.02 && mt <= t1 + 0.03) take(mt); if (mt >= t1 - 0.01 || el.ended) fin(); else el.requestVideoFrameCallback(cb); };
+      el.requestVideoFrameCallback(cb); el.addEventListener('ended', fin, { once: true }); el.play().catch(fin); setTimeout(fin, (t1 - t0) * 1500 + 6000);
+    });
+  } else { for (let t = t0; t <= t1; t += 1 / 24) { await seekTo(el, t); take(t); } }
+  await Promise.all(jobs); frames.sort((a, b) => a.t - b.t); return frames;
+}
+class FrameBank {
+  constructor(frames) { this.f = frames; this.bm = new Map(); this.busy = new Set(); this.w = 0; this.h = 0; }
+  idxAt(t) { const f = this.f; let lo = 0, hi = f.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (f[m].t < t) lo = m + 1; else hi = m; } return lo > 0 && Math.abs(f[lo - 1].t - t) < Math.abs(f[lo].t - t) ? lo - 1 : lo; }
+  async decode(i) { if (i < 0 || i >= this.f.length || this.bm.has(i) || this.busy.has(i)) return; this.busy.add(i); try { this.bm.set(i, await createImageBitmap(this.f[i].blob)); } catch (e) { /* ignore */ } this.busy.delete(i); }
+  warm(i, dir) { for (let k = 0; k < 14; k++) this.decode(i + dir * k); for (const [j, b] of this.bm) if (Math.abs(j - i) > 26) { try { b.close(); } catch (e) {} this.bm.delete(j); } }
+  async preload(t, dir) { const i = this.idxAt(t), p = []; for (let k = 0; k < 10; k++) p.push(this.decode(i + dir * k)); await Promise.all(p); }
+  frame(t, dir) {
+    const i = this.idxAt(t); this.warm(i, dir);
+    if (this.bm.has(i)) return this.bm.get(i);
+    for (let d = 1; d < 8; d++) { if (this.bm.has(i - d)) return this.bm.get(i - d); if (this.bm.has(i + d)) return this.bm.get(i + d); }
+    return null;
+  }
+}
+const revBuf = b => { if (!b) return null; const n = b.length, o = st.actx.createBuffer(b.numberOfChannels, n, b.sampleRate); for (let c = 0; c < b.numberOfChannels; c++) { const a = b.getChannelData(c), d = o.getChannelData(c); for (let i = 0; i < n; i++) d[i] = a[n - 1 - i]; } return o; };
+
+/* ---------- intro / outro: the same club logo clip, played forward at the start and REVERSED at the end ---------- */
+const getCtx = () => (st.actx = st.actx || new (window.AudioContext || window.webkitAudioContext)());
+async function fetchPlate(src) {
+  const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src, url = URL.createObjectURL(blob);
+  const el = document.createElement('video'); el.muted = true; el.playsInline = true; el.preload = 'auto'; el.setAttribute('playsinline', ''); el.src = url;
+  await new Promise((res, rej) => { el.onloadeddata = res; el.onerror = () => rej(new Error('تعذّر فتح فيديو الإنترو')); });
+  let buf = null; try { buf = await getCtx().decodeAudioData(await blob.arrayBuffer()); } catch (e) { /* no audio track */ }
+  return { el, dur: el.duration, w: el.videoWidth, h: el.videoHeight, buf };
+}
+function ioText(t) { const e = $('#ioInfo'); if (e) e.textContent = t; }
+async function loadDefaultIO() {
+  if (st.ioLoading) return st.ioLoading;
+  st.ioLoading = (async () => {
+    try {
+      if (!st.intro) st.intro = await fetchPlate('intro.mp4');
+      if (!st.outro) { const o = await fetchPlate('outro.mp4'); st.outro = o; if (!o.buf && st.intro.buf) o.buf = revBuf(st.intro.buf); }
+      ioText('✓ إنترو OSN (الشعار) + أوترو هو نفس الإنترو معكوسًا بالصورة والصوت.');
+    } catch (e) { ioText('تعذّر تحميل الإنترو الافتراضي (intro.mp4 / outro.mp4 غير مرفوعين في GitHub).'); }
+    st.ioLoading = null;
+  })();
+  return st.ioLoading;
+}
+async function setCustomIntro(file) {
+  ioText('جاري تحميل الإنترو…');
+  try {
+    const p = await fetchPlate(file); st.intro = p; st.introCustom = true;
+    if (!st.outroCustom) {
+      ioText('جاري عكس الإنترو لصنع الأوترو…');
+      const fr = await captureFrames(p.el, 0, Math.max(0.1, p.dur - 0.03)); if (fr.length < 4) throw new Error('تعذّر عكس الفيديو');
+      const bank = new FrameBank(fr); st.outro = { bank, dur: p.dur, w: p.w, h: p.h, buf: revBuf(p.buf), custom: true };
+    }
+    ioText('✓ إنترو مخصص (' + p.dur.toFixed(1) + ' ث) والأوترو = نفسه معكوسًا.');
+  } catch (e) { banner('تعذّر الإنترو: ' + (e.message || e), 'warn'); ioText('تعذّر الإنترو المخصص.'); }
+}
+async function setCustomOutro(file) {
+  try { st.outro = await fetchPlate(file); st.outroCustom = true; ioText('✓ أوترو مخصص (' + st.outro.dur.toFixed(1) + ' ث).'); } catch (e) { banner('تعذّر الأوترو: ' + (e.message || e), 'warn'); }
+}
+async function resetIO() { st.intro = st.outro = null; st.introCustom = st.outroCustom = false; await loadDefaultIO(); }
+function drawPlate(m, u) {
+  const W = cv.width, H = cv.height; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  let media = null, mw = m.w, mh = m.h;
+  if (m.bank) { const fr = m.bank.frame(m.dur - u, -1); if (fr) { media = fr; mw = fr.width; mh = fr.height; } }
+  else if (m.el.readyState >= 2) media = m.el;
+  if (media) try { drawMedia(media, mw, mh, W, H, 1, null); } catch (e) { /* not ready */ }
+}
+function keepPlaying(m, u) {
+  if (!m.el) return;
+  if (m.el.paused) { try { m.el.currentTime = u; } catch (e) {} m.el.play().catch(() => {}); }
+  else if (Math.abs(m.el.currentTime - u) > 0.25) { try { m.el.currentTime = u; } catch (e) {} }
+}
+
 /* ---------- audio analysis: tempo, beat grid, bars, energy ---------- */
 async function analyse(buf) {
   const sr = buf.sampleRate, n = buf.length, ch = buf.numberOfChannels, mono = new Float32Array(n);
@@ -132,15 +215,29 @@ function plan() {
   const len = Math.max(3, Math.min(+$('#len').value, m.duration - S)), end = S + len, every = $('#every').value;
   const win = all.filter(b => b.t >= S - 1e-6 && b.t < end - 0.3);
   const useRef = !!(st.style && $('#useRef').checked && all.length > bi + 2);
-  let cuts = [], beats = [], refTr = null;
+  let cuts = [], beats = [], refTr = null, refShots = null;
   if (useRef) {
     // follow the reference edit: same shot lengths (counted in beats) and the same transitions, on the beats of the new song
     const timeAt = pos => { const k = Math.floor(pos), f = pos - k, a = all[bi + k], b = all[bi + k + 1]; if (!a) return Infinity; return b ? a.t + (b.t - a.t) * f : a.t + m.period * f; };
-    const durs = st.style.durs; let pos = 0, k = 0; cuts = [0]; refTr = [];
+    const durs = st.style.durs, shots = st.style.shots || []; let pos = 0, k = 0; cuts = [0]; refTr = []; refShots = [shots[0] || null];
+    if ($('#refTime').value === 'exact' && st.style.cutTimes && st.style.cutTimes.length) {
+      // same timing as the reference, in seconds (snapped to a beat when one is within 70 ms); the pattern repeats if the song part is longer
+      const nearest = tm => { let b = null; win.forEach(x => { if (!b || Math.abs(x.t - S - tm) < Math.abs(b.t - S - tm)) b = x; }); return b; };
+      for (let rep = 0; rep < 30 && cuts[cuts.length - 1] < len - 0.25; rep++) {
+        const base = rep * st.style.secs;
+        if (rep && base >= len - 0.25) break;
+        if (rep) { cuts.push(base); refTr.push('none'); refShots.push(shots[0] || null); }
+        st.style.cutTimes.forEach((ct, j) => {
+          let tm = base + ct; if (!(tm < len - 0.25) || tm - cuts[cuts.length - 1] < 0.18) return;
+          const nb = nearest(tm); if (nb && Math.abs(nb.t - S - tm) < 0.07) tm = nb.t - S;
+          cuts.push(tm); refTr.push(st.style.trans[j] || 'none'); refShots.push(shots[j + 1] || null);
+        });
+      }
+    } else
     for (let guard = 0; guard < 400; guard++) {
       pos += durs[k % durs.length]; const tm = timeAt(pos) - S;
       if (!(tm < len - 0.25)) break;
-      if (tm - cuts[cuts.length - 1] >= 0.18) { cuts.push(tm); refTr.push(st.style.trans[k % st.style.trans.length]); }
+      if (tm - cuts[cuts.length - 1] >= 0.18) { cuts.push(tm); refTr.push(st.style.trans[k % st.style.trans.length]); refShots.push(shots.length ? shots[(k + 1) % shots.length] : null); }
       k++;
     }
     win.forEach(b => beats.push({ t: b.t - S, e: b.e, cut: cuts.some(c => Math.abs(c - (b.t - S)) < 0.09) }));
@@ -171,17 +268,52 @@ function plan() {
     let src = 0;
     if (c.type === 'video' && c.dur > d + 0.2) { src = used[ci]; if (src + d > c.dur - 0.1) src = 0; used[ci] = src + d; }
     const tr = useRef ? (i ? refTr[i - 1] : 'none') : (T === 'mix' ? MIX[i % MIX.length] : T);
-    segs.push({ a: cuts[i], b: cuts[i + 1], clip: c, src, prepped: false, tr, dir: i % 2 ? -1 : 1 });
+    const sg = { a: cuts[i], b: cuts[i + 1], clip: c, src, prepped: false, tr, dir: i % 2 ? -1 : 1 };
+    const sh = useRef && refShots && refShots[i];
+    if (sh && c.type === 'video') { if (sh.spd && $('#refSpeed').checked) sg.spd = sh.spd.slice(); if (sh.rev && $('#refRev').checked) sg.rev = { p: sh.rev.p }; }
+    segs.push(sg);
   }
   const director = !!$('#director').checked;
   if (director) applyDirector(segs, beats, $('#slow').value);
-  segs.forEach(sg => { sg.prepped = false; });
+  if ($('#rewind').checked) {                     // manual rewind (play forward then back) on some strong beats
+    const beatE = t => { let e = 0.6; for (const b of beats) { if (b.t <= t + 0.05) e = b.e; else break; } return e; };
+    let last = -9; segs.forEach((sg, i) => { if (i > 0 && !sg.rev && sg.clip.type === 'video' && sg.b - sg.a >= 0.8 && i - last >= 4 && beatE(sg.a) >= 0.9) { sg.rev = { p: 0.6 }; last = i; } });
+  }
+  segs.forEach(sg => {
+    const d = sg.b - sg.a, c = sg.clip;
+    if (sg.rev) {
+      if (c.type !== 'video' || d < 0.5 || c.dur < d * 0.4 + 0.3) delete sg.rev;
+      else { sg.rev.p = Math.max(0.25, Math.min(0.8, sg.rev.p)); sg.src = Math.max(0, Math.min(sg.src || 0, c.dur - d * sg.rev.p - 0.08)); delete sg.spd; delete sg.prof; }
+    }
+    if (sg.spd) { if (c.type !== 'video' || d < 0.3) delete sg.spd; else { sg.prof = sg.prof || {}; sg.src = Math.max(0, Math.min(sg.src || 0, c.dur - consumed(sg, d, 1) - 0.05)); } }
+    sg.prepped = false;
+  });
   return { S, T: len, segs, beats, director };
 }
+
+const bankCache = new Map();
+async function prepRev(pl, job) {                // capture the source frames of every reversed shot BEFORE playing, so they can be shown backwards
+  const rs = pl.segs.filter(sg => sg.rev); if (!rs.length) return;
+  for (let k = 0; k < rs.length; k++) {
+    if (job.stop) return;
+    const sg = rs[k], d = sg.b - sg.a, tf = d * sg.rev.p, key = sg.clip.name + '|' + sg.src.toFixed(2) + '|' + tf.toFixed(2);
+    $('#status').textContent = `جاري تجهيز الريفارس ${k + 1}/${rs.length}…`;
+    let bank = bankCache.get(key);
+    if (!bank) {
+      const fr = await captureFrames(sg.clip.el, sg.src, sg.src + tf + 0.06, 720);
+      if (fr.length < 3) { delete sg.rev; continue; }
+      bank = new FrameBank(fr); bankCache.set(key, bank); if (bankCache.size > 12) bankCache.delete(bankCache.keys().next().value);
+    }
+    sg.bank = bank; sg.pseudo = { type: 'image', el: null, w: 0, h: 0, autoB: sg.clip.autoB };
+    await bank.preload(sg.src, 1);
+  }
+}
+const revTime = (sg, dt) => { const L = sg.b - sg.a, tf = sg.rev.p * L; return dt < tf ? sg.src + dt : Math.max(sg.src, sg.src + tf - (dt - tf) * 1.15); };
 
 /* ---------- speed ramps / slow motion ---------- */
 const ease = x => x * x * (3 - 2 * x);
 function rateAt(seg, u) {                         // fast → slow-motion hold on the beat → fast again
+  if (seg.spd) { const q = seg.spd; return u < .5 ? q[0] + (q[1] - q[0]) * ease(u / .5) : q[1] + (q[2] - q[1]) * ease((u - .5) / .5); }   // speed profile copied from the reference
   const f = seg.prof.floor;
   if (u < 0.3) return 1.25 + (f - 1.25) * ease(u / 0.3);
   if (u < 0.62) return f;
@@ -248,7 +380,9 @@ function drawFrame(pl, t) {                      // t = time inside the video (a
   const W = cv.width, H = cv.height, k = +$('#vint').value / 100, A = st.adj;
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   let si = pl.segs.findIndex(s => t >= s.a && t < s.b); if (si < 0) si = t < 0 ? 0 : pl.segs.length - 1;
-  const seg = pl.segs[si], dt = Math.max(0, t - seg.a), segLen = seg.b - seg.a, c = seg.clip, pulseOn = $('#pulse').checked;
+  const seg = pl.segs[si], dt = Math.max(0, t - seg.a), segLen = seg.b - seg.a, c0 = seg.clip, pulseOn = $('#pulse').checked;
+  let c = c0;
+  if (seg.rev && seg.bank) { const fr = seg.bank.frame(revTime(seg, dt), dt < seg.rev.p * segLen ? 1 : -1); if (fr) { seg.pseudo.el = fr; seg.pseudo.w = fr.width; seg.pseudo.h = fr.height; seg.pseudo.autoB = c0.autoB; } if (seg.pseudo.el) c = seg.pseudo; }
   let zoom = 1, dx = 0, dy = 0, rot = 0, flash = 0, flashC = '#fff', under = null, glitch = 0, o2 = null;
   // beat pulse (every beat = small zoom punch, cut = bigger) and camera shake on the strong beats
   if (pl.beats.length) {
@@ -258,9 +392,9 @@ function drawFrame(pl, t) {                      // t = time inside the video (a
       if (A.shake && b.e >= 0.8) { const d = Math.max(0, 1 - (t - b.t) / 0.2), amp = W * 0.016 * d * (b.cut ? 1 : 0.6), q = Math.floor(t * 40); dx += (rnd(q + b.t * 7) - .5) * 2 * amp; dy += (rnd(q * 1.7 + b.t * 3) - .5) * 2 * amp; zoom *= 1 + 0.03 * d; }
     }
   }
-  const kb = c.type === 'image' ? 1 + 0.1 * Math.min(1, dt / Math.max(segLen, .5)) : 1.0;
+  const kb = c0.type === 'image' ? 1 + 0.1 * Math.min(1, dt / Math.max(segLen, .5)) : 1.0;
   if (si > 0 && dt < TR && seg.tr !== 'none') {
-    const p = dt / TR, e = 1 - Math.pow(1 - p, 3), prev = pl.segs[si - 1].clip;
+    const p = dt / TR, e = 1 - Math.pow(1 - p, 3), ps = pl.segs[si - 1], prev = ps.rev && ps.pseudo && ps.pseudo.el ? ps.pseudo : ps.clip;
     switch (seg.tr) {
       case 'punch': zoom *= 1 + 0.18 * (1 - e); flash = 0.3 * (1 - p); break;
       case 'push': zoom *= 1 + 0.16 * Math.min(1, dt / 0.3); flash = 0.2 * (1 - p); break;
@@ -292,9 +426,10 @@ function drawFrame(pl, t) {                      // t = time inside the video (a
     ctx.font = `900 ${Math.round(W * 0.075)}px Cairo, Anton, sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.shadowColor = '#000c'; ctx.shadowBlur = 14;
     ctx.fillText(title, W / 2, H * 0.82, W * 0.9); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
   }
-  if (t < 0.3) { ctx.globalAlpha = 1 - Math.max(0, t) / 0.3; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }   // fade in
+  if (pl.intro) { if (t < 0.22) { ctx.globalAlpha = 0.85 * (1 - Math.max(0, t) / 0.22); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } }   // flash straight out of the intro
+  else if (t < 0.3) { ctx.globalAlpha = 1 - Math.max(0, t) / 0.3; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }   // fade in
   const endLen = 1.6;
-  if ($('#endcard').checked && t > pl.T - endLen) {
+  if ($('#endcard').checked && !pl.hasOutro && t > pl.T - endLen) {
     const a = Math.min(1, (t - (pl.T - endLen)) / .6);
     ctx.globalAlpha = a * .9; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = a;
     if (ok) {
@@ -330,25 +465,39 @@ async function run(record) {
   setRes();
   const pl = plan(), actx = st.actx; await actx.resume();
   const job = { stop: false }; st.running = job; refreshButtons();
+  const finishEarly = () => { st.running = null; $('#stop').hidden = true; $('#play').hidden = false; refreshButtons(); drawFirst(); $('#status').textContent = 'أُوقف.'; };
+  try { await prepRev(pl, job); } catch (e) { console.error(e); pl.segs.forEach(sg => { if (sg.rev && !sg.bank) delete sg.rev; }); }
+  if (job.stop) return finishEarly();
+  let io = {};
+  if ($('#introOn').checked) { $('#status').textContent = 'جاري تجهيز الإنترو…'; await loadDefaultIO(); io = { intro: st.intro, outro: st.outro }; }
+  const I = io.intro ? io.intro.dur : 0, O = io.outro ? io.outro.dur : 0, TOT = I + pl.T + O;
+  pl.intro = !!io.intro; pl.hasOutro = !!io.outro;
+  if (io.intro) await seekTo(io.intro.el, 0);
+  if (io.outro) { if (io.outro.bank) await io.outro.bank.preload(io.outro.dur, -1); else await seekTo(io.outro.el, 0); }
+  { const s0 = pl.segs[0]; if (s0.clip.type === 'video' && !s0.rev) { await seekTo(s0.clip.el, s0.src); s0.prepped = true; } }
+  if (job.stop) return finishEarly();
   const src = actx.createBufferSource(); src.buffer = st.music.buf;
-  const gain = actx.createGain(); src.connect(gain);
+  const gain = actx.createGain(), gi = actx.createGain(); src.connect(gain);
   let rec = null, chunks = [], mime = '';
   if (record) {
-    const dest = actx.createMediaStreamDestination(); gain.connect(dest);
+    const dest = actx.createMediaStreamDestination(); gain.connect(dest); gi.connect(dest);
     const stream = cv.captureStream(30); dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
     mime = pickMime();
     rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 7e6, audioBitsPerSecond: 192e3 } : undefined);
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.start(500);
-  } else gain.connect(actx.destination);
+  } else { gain.connect(actx.destination); gi.connect(actx.destination); }
   let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
   const outLat = record ? 0 : (actx.outputLatency || actx.baseLatency || 0);   // speakers play the sound a bit late: delay the picture to match
   const lat = (record ? REC_LAT : VIEW_LAT - outLat) + (+$('#sync').value) / 1000;
-  const t0 = actx.currentTime + 0.3;
-  gain.gain.setValueAtTime(0, t0); gain.gain.linearRampToValueAtTime(1, t0 + 0.04);
-  gain.gain.setValueAtTime(1, t0 + pl.T - 1.2); gain.gain.linearRampToValueAtTime(0, t0 + pl.T);
-  src.start(t0, pl.S, pl.T + 0.1);
-  let cur = -1, pendingPause = null;
+  const t0 = actx.currentTime + 0.3, extra = [];
+  const play = (buf, at) => { if (!buf) return; const sn = actx.createBufferSource(); sn.buffer = buf; sn.connect(gi); sn.start(at); extra.push(sn); };
+  if (io.intro) play(io.intro.buf, t0);
+  if (io.outro) play(io.outro.buf, t0 + I + pl.T);
+  gain.gain.setValueAtTime(0, t0 + I); gain.gain.linearRampToValueAtTime(1, t0 + I + 0.04);
+  gain.gain.setValueAtTime(1, t0 + I + pl.T - 1.2); gain.gain.linearRampToValueAtTime(0, t0 + I + pl.T);
+  src.start(t0 + I, pl.S, pl.T + 0.1);
+  let cur = -1, pendingPause = null, outroStarted = false;
   $('#stop').hidden = false; $('#play').hidden = true; if (record) $('#export').classList.add('busy'); buzz(15);
   if (record) $('#result').hidden = true;
   $('#barFill').style.width = '0';
@@ -356,33 +505,42 @@ async function run(record) {
     const tick = () => {
       if (job.stop) return resolve();
       const t = actx.currentTime - t0;
-      if (t >= pl.T) return resolve();
-      const tv = Math.max(0, t + lat), si = drawFrame(pl, tv), seg = pl.segs[si];
-      if (si !== cur) {
-        if (pendingPause) { pendingPause.clip.el.pause(); pendingPause = null; }
-        if (cur >= 0 && pl.segs[cur].clip.type === 'video' && pl.segs[cur].clip !== seg.clip) pendingPause = { clip: pl.segs[cur].clip, at: tv + 0.25 };
-        if (cur >= 0) pl.segs[cur].clip.blend = false;
-        cur = si; if (seg.prof) startBlend(seg.clip);
-        if (seg.clip.type === 'video') { const v = seg.clip.el; if (!seg.prepped) { try { v.currentTime = seg.src; } catch (e) {} } v.play().catch(() => {}); }
+      if (t >= TOT) return resolve();
+      const ta = Math.max(0, t + lat);
+      if (io.intro && ta < I) { drawPlate(io.intro, ta); keepPlaying(io.intro, ta); }
+      else if (io.outro && ta >= I + pl.T) {
+        if (!outroStarted) { outroStarted = true; st.clips.forEach(c => c.type === 'video' && c.el.pause()); try { io.intro && io.intro.el.pause(); } catch (e) {} }
+        const u = Math.min(O, ta - I - pl.T); drawPlate(io.outro, u); if (!io.outro.bank) keepPlaying(io.outro, u);
+      } else {
+        const tv = ta - I, si = drawFrame(pl, tv), seg = pl.segs[si];
+        if (si !== cur) {
+          if (pendingPause) { pendingPause.clip.el.pause(); pendingPause = null; }
+          if (cur >= 0 && pl.segs[cur].clip.type === 'video' && pl.segs[cur].clip !== seg.clip) pendingPause = { clip: pl.segs[cur].clip, at: tv + 0.25 };
+          if (cur >= 0) pl.segs[cur].clip.blend = false;
+          cur = si; if (seg.prof) startBlend(seg.clip);
+          if (seg.clip.type === 'video') { const v = seg.clip.el; if (seg.rev) v.pause(); else { if (!seg.prepped) { try { v.currentTime = seg.src; } catch (e) {} } v.play().catch(() => {}); } }
+        }
+        if (pendingPause && tv > pendingPause.at) { pendingPause.clip.el.pause(); pendingPause = null; }
+        if (seg.clip.type === 'video' && !seg.rev) {
+          const sl = seg.b - seg.a, u = Math.max(0, Math.min(1, (tv - seg.a) / sl)); let r = 1;
+          if (seg.prof) r = rateAt(seg, u); else if (!pl.director && st.adj.ramp && sl > 0.45) r = Math.max(0.5, Math.min(2, 0.55 + 1.25 * Math.pow(u, 1.4)));
+          try { seg.clip.el.playbackRate = Math.max(0.15, Math.min(2.5, r)); } catch (e) {}
+        }
+        const nx = pl.segs[si + 1];
+        if (nx && !nx.prepped && nx.clip.type === 'video' && !nx.rev && nx.clip !== seg.clip && tv > seg.b - 0.7) { nx.prepped = true; try { nx.clip.el.currentTime = nx.src; } catch (e) {} }
       }
-      if (pendingPause && tv > pendingPause.at) { pendingPause.clip.el.pause(); pendingPause = null; }
-      if (seg.clip.type === 'video') {
-        const sl = seg.b - seg.a, u = Math.max(0, Math.min(1, (tv - seg.a) / sl)); let r = 1;
-        if (seg.prof) r = rateAt(seg, u); else if (!pl.director && st.adj.ramp && sl > 0.45) r = Math.max(0.5, Math.min(2, 0.55 + 1.25 * Math.pow(u, 1.4)));
-        try { seg.clip.el.playbackRate = Math.max(0.25, Math.min(2.5, r)); } catch (e) {}
-      }
-      const nx = pl.segs[si + 1];
-      if (nx && !nx.prepped && nx.clip.type === 'video' && nx.clip !== seg.clip && tv > seg.b - 0.7) { nx.prepped = true; try { nx.clip.el.currentTime = nx.src; } catch (e) {} }
-      const pct = Math.max(0, t) / pl.T * 100;
+      const pct = Math.max(0, t) / TOT * 100;
       $('#barFill').style.width = pct + '%';
       if (record) { const eb = $('#export'); eb.style.setProperty('--p', pct + '%'); eb.querySelector('.lbl').textContent = `جاري التسجيل… ${Math.round(pct)}%`; }
-      $('#status').textContent = (record ? 'جاري صنع الفيديو… ' : 'معاينة ') + Math.max(0, t).toFixed(0) + ' / ' + Math.round(pl.T) + ' ث' + (record ? ' — ابقَ في هذه الصفحة' : '');
+      $('#status').textContent = (record ? 'جاري صنع الفيديو… ' : 'معاينة ') + Math.max(0, t).toFixed(0) + ' / ' + Math.round(TOT) + ' ث' + (record ? ' — ابقَ في هذه الصفحة' : '');
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
   try { src.stop(); } catch (e) {}
+  extra.forEach(sn => { try { sn.stop(); } catch (e) {} });
   st.clips.forEach(c => c.type === 'video' && c.el.pause());
+  [io.intro, io.outro].forEach(m => { if (m && m.el) try { m.el.pause(); } catch (e) {} });
   if (wake) try { wake.release(); } catch (e) {}
   let blob = null;
   if (rec) {
@@ -531,6 +689,36 @@ async function analyseReference(file, onP) {
     }
     trans.push(type); count[type] = (count[type] || 0) + 1;
   });
+  // per-shot speed (slow motion / speed-up / freeze) and reverse (a shot that plays forward then back over itself)
+  const lumD = new Float32Array(n), pd = (a, b) => { const A = frames[a].gray, B = frames[b].gray; let q = 0; for (let p = 0; p < A.length; p++) q += Math.abs(A[p] - B[p]); return q / (A.length * 255); };
+  for (let i = 1; i < n; i++) lumD[i] = pd(i, i - 1) / Math.max(1 / 60, frames[i].t - frames[i - 1].t);
+  const bnd = [0, ...cuts, n - 1], shotsRaw = [];
+  for (let k = 0; k < bnd.length - 1; k++) {
+    const i0 = bnd[k] + (k ? 2 : 0), i1 = bnd[k + 1] - (k < bnd.length - 2 ? 2 : 0);
+    if (i1 - i0 < 6) { shotsRaw.push(null); continue; }
+    const mean = (a, b) => { let q = 0, c = 0; for (let i = Math.max(a, i0 + 1); i <= b; i++) { q += lumD[i]; c++; } return c ? q / c : 0; };
+    const th = (i1 - i0) / 3, m3 = [mean(i0, Math.round(i0 + th)), mean(Math.round(i0 + th) + 1, Math.round(i0 + 2 * th)), mean(Math.round(i0 + 2 * th) + 1, i1)];
+    let rv = null, best = 1;
+    const nearIdx = t => { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (frames[m].t < t) lo = m + 1; else hi = m; } return lo > 0 && Math.abs(frames[lo - 1].t - t) < Math.abs(frames[lo].t - t) ? lo - 1 : lo; };
+    for (let p = i0 + 3; p <= i1 - 3; p++) {                // mirror test in TIME (frames may be dropped while analysing), around every possible turning point
+      const tp = frames[p].t, Kt = Math.min(0.32, tp - frames[i0].t, frames[i1].t - tp); if (Kt < 0.16) continue;
+      let mir = 0; for (let q = 1; q <= 4; q++) mir += pd(nearIdx(tp - Kt * q / 4), nearIdx(tp + Kt * q / 4)); mir /= 4;
+      const far = pd(nearIdx(tp - Kt), p);
+      if (far > 0.018 && mir < 0.4 * far && mir < 0.12 && mir / far < best) { best = mir / far; rv = { p: Math.max(0.25, Math.min(0.8, (tp - frames[bnd[k]].t) / Math.max(0.2, frames[bnd[k + 1]].t - frames[bnd[k]].t))) }; }
+    }
+    shotsRaw.push({ m3, all: (m3[0] + m3[1] + m3[2]) / 3, rv });
+  }
+  const means = shotsRaw.filter(x => x && x.all > 0).map(x => x.all).sort((p, q) => p - q), gmed = means.length ? means[means.length >> 1] : 1;
+  /* Speed cannot be measured exactly from pictures alone (a calm scene looks like slow motion), so: an absolute slow/fast call is made only when the motion is extreme,
+     and speed RAMPS inside a shot (slow → fast, fast → slow) are read from how the motion changes within that shot, which does not depend on the scene. */
+  const shots = shotsRaw.map(x => {
+    if (!x) return null;
+    const ratio = x.all / gmed, base = ratio < 0.42 ? Math.max(0.3, ratio * 1.2) : ratio > 2.2 ? 1.6 : 1, mn = Math.max(1e-6, x.all);
+    const spread = Math.max(...x.m3) / Math.max(1e-6, Math.min(...x.m3));
+    const r = x.m3.map(v => spread > 1.7 ? Math.max(0.3, Math.min(1.8, base * (v / mn))) : base), plain = r.every(v => Math.abs(v - 1) < 0.05);
+    return { spd: plain ? null : r.map(v => +v.toFixed(2)), rev: x.rv };
+  });
+  const nSlow = shots.filter(x => x && x.spd && Math.min(...x.spd) < 0.7).length, nFast = shots.filter(x => x && x.spd && Math.max(...x.spd) > 1.25).length, nRev = shots.filter(x => x && x.rev).length;
   // rhythm in beats, using the reference's own soundtrack
   const times = [0, ...cuts.map(i => frames[i].t), Math.min(dur, frames[n - 1].t)];
   let durs = [], bpm = 0, byBeats = false;
@@ -550,14 +738,14 @@ async function analyseReference(file, onP) {
   look.preset = look.bw ? 'bw' : (warm > 0.05 && sat > 0.4) ? 'warm' : warm < -0.04 ? 'night' : sat > 0.5 ? 'stadium' : 'osn';
   const avgShot = durs.reduce((a, b) => a + b, 0) / durs.length;
   const top = Object.entries(count).sort((a, b) => b[1] - a[1]).map(([k, c]) => `${TR_NAMES[k] || k} ${Math.round(c / cuts.length * 100)}%`);
-  return { cutTimes: cuts.map(i => +frames[i].t.toFixed(2)), durs, trans, look, bpm, cuts: cuts.length, avgShot, secs: dur, top, byBeats };
+  return { cutTimes: cuts.map(i => +frames[i].t.toFixed(2)), durs, trans, look, bpm, cuts: cuts.length, avgShot, secs: dur, top, byBeats, shots, nSlow, nFast, nRev };
 }
 async function loadReference(file) {
   const box = $('#refInfo'); box.textContent = 'جاري دراسة الإديت… 0%'; $('#cRef').classList.add('busy');
   try {
     const sty = await analyseReference(file, p => { box.textContent = `جاري دراسة الإديت… ${Math.round(p * 100)}%`; });
     st.style = sty; $('#refName').textContent = file.name;
-    box.innerHTML = ''; const rows = [`✓ ${sty.cuts} قصّة في ${Math.round(sty.secs)} ث`, `متوسط اللقطة ${sty.avgShot.toFixed(1)} ضربة · الإيقاع ${Math.round(sty.bpm)} BPM`, 'الانتقالات: ' + (sty.top.join('، ') || 'قصّ مباشر'), 'الألوان: ' + (sty.look.bw ? 'أبيض وأسود' : (sty.look.warm > 15 ? 'دافئة' : sty.look.warm < -15 ? 'باردة' : 'متوازنة') + (sty.look.sat > 15 ? '، مشبّعة' : sty.look.sat < -15 ? '، باهتة' : ''))];
+    box.innerHTML = ''; const rows = [`✓ ${sty.cuts} قصّة في ${Math.round(sty.secs)} ث`, `متوسط اللقطة ${sty.avgShot.toFixed(1)} ضربة · الإيقاع ${Math.round(sty.bpm)} BPM`, 'الانتقالات: ' + (sty.top.join('، ') || 'قصّ مباشر'), `السرعة: سلو موشن في ${sty.nSlow} لقطة، تسريع في ${sty.nFast}` + ` · ريفارس في ${sty.nRev}`, 'الألوان: ' + (sty.look.bw ? 'أبيض وأسود' : (sty.look.warm > 15 ? 'دافئة' : sty.look.warm < -15 ? 'باردة' : 'متوازنة') + (sty.look.sat > 15 ? '، مشبّعة' : sty.look.sat < -15 ? '، باهتة' : ''))];
     rows.forEach(r => { const p = document.createElement('div'); p.textContent = r; box.append(p); });
     $('#refTools').hidden = false; $('#cRef').classList.add('has');
     applyLook(sty.look); banner('تعلّم التطبيق أسلوب الإديت وطبّق ألوانه. اضغط «من البداية» لترى النتيجة. يمكنك تعديل أي شيء بعدها.', 'info');
@@ -646,10 +834,10 @@ function applyDirector(segs, beats, amount) {
     cand.forEach(x => { let sc = x.score - 0.45 * x.used - (x.c === prevClip ? 0.25 : 0) - (prevPick === x ? 1 : 0) + Math.random() * 0.04; if (x.c.type === 'image' && energy[i] > 0.9) sc -= 0.2; if (sc > bs) { bs = sc; best = x; } });
     best.used++; picks[i] = best; const c = best.c; sg.clip = c;
     if (c.type === 'video') {
-      const m = best.m, slow = amount !== 'off' && d >= 0.7 && m.pm >= 0.5 && energy[i] >= eThr && c.dur > 2.2;
+      const m = best.m, slow = !sg.rev && (!!sg.spd || (amount !== 'off' && d >= 0.7 && m.pm >= 0.5 && energy[i] >= eThr && c.dur > 2.2));
       sg.fx = c.w > c.h * 0.9 ? m.cx : null;
       if (slow) {
-        sg.prof = { floor };
+        if (!sg.spd) sg.prof = { floor }; else sg.prof = {};
         const span = consumed(sg, d, 1), hit = consumed(sg, d, 0.46);
         sg.src = Math.max(0, Math.min(c.dur - span - 0.05, m.peak - hit));
       } else sg.src = Math.max(0, Math.min(c.dur - d - 0.05, m.peak - d * 0.4));
@@ -728,11 +916,15 @@ function init() {
   { const w = $('#wave'), pick = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; const s = $('#start'); s.value = Math.max(0, Math.min(+s.max, Math.round(x * st.music.duration * 2) / 2)); s.dispatchEvent(new Event('input', { bubbles: true })); };
     let down = false; w.addEventListener('pointerdown', e => { down = true; w.setPointerCapture(e.pointerId); pick(e); }); w.addEventListener('pointermove', e => { if (down) pick(e); }); w.addEventListener('pointerup', () => { down = false; }); }
   $('#installBtn').addEventListener('click', () => buzz(8));
+  $('#introFile').addEventListener('change', e => { if (e.target.files[0]) setCustomIntro(e.target.files[0]); e.target.value = ''; });
+  $('#outroFile').addEventListener('change', e => { if (e.target.files[0]) setCustomOutro(e.target.files[0]); e.target.value = ''; });
+  $('#ioReset').addEventListener('click', resetIO);
+  loadDefaultIO();
   ['adjBri', 'adjCon', 'adjSat', 'adjWarm', 'adjSharp', 'adjVig', 'adjGrain', 'auto', 'shake', 'ramp'].forEach(id => $('#' + id).addEventListener('input', () => { readAdj(); if (!st.running) drawFirst(); }));
   $('#adjReset').addEventListener('click', resetAdj);
   $('#ref').addEventListener('change', e => { if (e.target.files[0]) loadReference(e.target.files[0]); e.target.value = ''; });
   $('#refClear').addEventListener('click', () => { st.style = null; $('#refInfo').textContent = ''; $('#refName').textContent = 'اختر فيديو الإديت المرجعي'; $('#refTools').hidden = true; $('#cRef').classList.remove('has'); if (st.music && st.clips.length) drawWave(); });
-  ['director', 'slow'].forEach(id => $('#' + id).addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); }));
+  ['director', 'slow', 'refSpeed', 'refRev', 'refTime', 'rewind'].forEach(id => $('#' + id).addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); }));
   $('#useRef').addEventListener('input', () => { if (st.music && st.clips.length) drawWave(); });
   ['pulse', 'logo', 'endcard', 'title'].forEach(id => $('#' + id).addEventListener('input', () => { if (!st.running) drawFirst(); }));
   $('#res').addEventListener('change', () => { setRes(); drawFirst(); });

@@ -174,3 +174,4 @@ input[type=range]{direction:ltr}
 
 .n.star{background:linear-gradient(135deg,#ffe100,#ff9a3c);font-size:14px}
 .dir{border-color:#ffe10033;background:linear-gradient(180deg,#ffe1000d,var(--s1) 60%)}
+.filebtn{text-align:center;cursor:pointer;display:block}
